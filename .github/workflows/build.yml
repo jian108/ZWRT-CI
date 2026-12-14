@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: "机型（all=全部）"
+        description: "机型单选（all=全部；若下方勾选了机型，以勾选为准）"
         required: true
         default: all
         type: choice
@@ -41,6 +41,83 @@ on:
           - skyworth_sk-d849n-cu
           - zte_zxslc-sr1010
           - zte_zxslc-sr1010-max
+      # 多选机型：勾选任意一项即按勾选列表构建（忽略上面的 device 单选）；
+      # 一个都不勾时回退到 device。最多并发 3 个，避免 runner 资源不足。
+      sel_zte_zxslc_sr1010:
+        description: "☑ ZTE ZXSLC SR1010"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_zxslc_sr1010_max:
+        description: "☑ ZTE ZXSLC SR1010 Max"
+        required: false
+        default: false
+        type: boolean
+      sel_star_sg350h:
+        description: "☑ STAR SG350H"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_f7005mv3:
+        description: "☑ ZTE ZXHN F7005MV3"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_f7005tv3:
+        description: "☑ ZTE ZXHN F7005TV3"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_f7015tv3:
+        description: "☑ ZTE ZXHN F7015TV3"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_f7015uv3b:
+        description: "☑ ZTE ZXHN F7015UV3b"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_f7615uv3b:
+        description: "☑ ZTE ZXHN F7615UV3b"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_g7615:
+        description: "☑ ZTE ZXHN G7615（仅 initramfs）"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_g7615av5:
+        description: "☑ ZTE ZXHN G7615AV5"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_g7615v2:
+        description: "☑ ZTE ZXHN G7615V2"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_g7715v5:
+        description: "☑ ZTE ZXHN G7715V5（仅 initramfs）"
+        required: false
+        default: false
+        type: boolean
+      sel_cmdc_hx5_9salite:
+        description: "☑ CMDC HX5-9saLite"
+        required: false
+        default: false
+        type: boolean
+      sel_skyworth_sk_d840n:
+        description: "☑ Skyworth SK-D840N"
+        required: false
+        default: false
+        type: boolean
+      sel_skyworth_sk_d849n_cu:
+        description: "☑ Skyworth SK-D849N CU"
+        required: false
+        default: false
+        type: boolean
       upstream_ref:
         description: "上游分支"
         required: false
@@ -120,6 +197,7 @@ jobs:
         id: set
         env:
           SELECTED: ${{ inputs.device || 'all' }}
+          INPUTS_JSON: ${{ toJSON(inputs) }}
         run: |
           set -euo pipefail
           ALL='[
@@ -139,10 +217,27 @@ jobs:
             {"key":"skyworth_sk-d840n","name":"Skyworth SK-D840N","profile":"skyworth_sk-d840n"},
             {"key":"skyworth_sk-d849n-cu","name":"Skyworth SK-D849N CU","profile":"skyworth_sk-d849n-cu"}
           ]'
-          MATRIX=$(echo "$ALL" | jq -c --arg d "$SELECTED" \
-            '{include: [.[] | select($d == "all" or .key == $d)]}')
+          # 勾选框（sel_*）优先：勾了任意一个就只编译勾中的机型；
+          # 一个都没勾才回退到 device 单选（定时任务无 inputs，走 all）。
+          CHECKED=$(echo "${INPUTS_JSON:-{}}" | jq -r '
+            [ to_entries[]
+              | select(.key | startswith("sel_"))
+              | select(.value == true or .value == "true")
+              | .key | sub("^sel_"; "")
+            ] | join(",")
+          ' 2>/dev/null || true)
+          if [ -n "$CHECKED" ]; then
+            MATRIX=$(echo "$ALL" | jq -c --arg csv "$CHECKED" \
+              '{include: [.[] | (.key | gsub("-"; "_")) as $k
+                | select(($csv | split(",") | index($k)) != null)]}')
+            echo "勾选机型: ${CHECKED}"
+          else
+            MATRIX=$(echo "$ALL" | jq -c --arg d "$SELECTED" \
+              '{include: [.[] | select($d == "all" or .key == $d)]}')
+            echo "单选机型: ${SELECTED}"
+          fi
           if [ "$(echo "$MATRIX" | jq -r '.include | length')" -eq 0 ]; then
-            echo "::error::未知机型 $SELECTED"
+            echo "::error::未匹配到机型（勾选=${CHECKED:-无}，单选=$SELECTED）"
             exit 1
           fi
           echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"

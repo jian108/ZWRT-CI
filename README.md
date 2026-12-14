@@ -33,7 +33,8 @@ Target 为 `zte / zx279133`，下列 profile 与上游 `target/linux/zte/image/`
 
 在 Actions 页面选择 **Build ZWRT Firmware** → **Run workflow**：
 
-- `device`：机型；`all` 表示全部（默认同时最多 3 个并发，避免 runner 资源不足）
+- **勾选多个机型**：`Run workflow` 表单里的 `☑ ...` 勾选框可任意多选（15 个机型各一个）。只要勾了任意一个，就只编译勾中的机型，`device` 单选被忽略；一个都不勾才按 `device` 走。默认同时最多 3 个并发，避免 runner 资源不足。
+- `device`：机型单选；`all` 表示全部（全部勾选框均未勾选时生效）
 - `upstream_ref`：上游分支，可选 `next`（默认）/ `master`（停更分支，仅用于复现旧固件）
 - `plugins`：可选插件（`none` / `common` / `all` / 空格分隔的包名）
 - `scope`：`firmware` 正常出包；`toolchain-only` 仅预热缓存
