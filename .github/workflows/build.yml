@@ -290,6 +290,7 @@ jobs:
       - name: Apply defaults (diy-part2.sh)
         env:
           PROFILE: ${{ matrix.profile }}
+          UPSTREAM_REF: ${{ env.UPSTREAM_REF }}
         run: |
           cd "$CACHE_ROOT"
           bash "$GITHUB_WORKSPACE/diy-part2.sh"
@@ -453,10 +454,16 @@ jobs:
         run: |
           set -euo pipefail
           cd "$FIRMWARE"
-          NOW=$(date '+%Y-%m-%d %H:%M:%S')
-          DATE_PART=${NOW%% *}
-          TIME_PART=${NOW#* }
-          TS="${DATE_PART}_${TIME_PART//:/}(Shanghai)"
+          # 优先复用 diy-part2.sh 生成的构建时间戳，保证固件内描述时间与
+          # 文件名时间属于同一次构建（fwupdate 按分钟精度比对需要一致）。
+          if [ -f "$GITHUB_WORKSPACE/.zwrt_build_ts" ]; then
+            TS="$(cat "$GITHUB_WORKSPACE/.zwrt_build_ts")"
+          else
+            NOW=$(date '+%Y-%m-%d %H:%M:%S')
+            DATE_PART=${NOW%% *}
+            TIME_PART=${NOW#* }
+            TS="${DATE_PART}_${TIME_PART//:/}(Shanghai)"
+          fi
           echo "FW_TS=${TS}" >> "$GITHUB_ENV"
           for f in *.bin *.itb *.tar; do
             [ -f "$f" ] || continue

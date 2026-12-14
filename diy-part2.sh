@@ -87,6 +87,15 @@ EOF
   chmod +x files/etc/uci-defaults/96-zwrt-hostname
 fi
 
+# 2b) 固件更新客户端（fwupdate）用的机型/分支标识。
+# 打进固件的 /etc/zwrt-profile 与 /etc/zwrt-ref，供魔改版 fwupdate.uc
+# 精确匹配 Release tag：zwrt-<profile>-<ref>。保留配置升级时会随 sysupgrade 更新。
+if [ -n "${PROFILE:-}" ]; then
+  printf '%s\n' "$PROFILE" > files/etc/zwrt-profile
+  printf '%s\n' "${UPSTREAM_REF:-master}" > files/etc/zwrt-ref
+  echo "✅ 固件更新标识 -> profile=${PROFILE} ref=${UPSTREAM_REF:-master}"
+fi
+
 # 3) LuCI 语言与主题兜底：仅在用户未设置时才写，保留配置升级不覆盖
 cat > files/etc/uci-defaults/98-zwrt-luci-lang-cn <<'EOF'
 #!/bin/sh
@@ -139,7 +148,18 @@ else
 fi
 
 # 5) 固件版本信息：只追加构建时间
-[ -z "$FW_BUILD_TIME" ] && FW_BUILD_TIME="$(TZ="${TZ:-Asia/Shanghai}" date '+%Y-%m-%d %H:%M')"
+# 构建时间戳在编译开始时统一确定一次，写入 .zwrt_build_ts 供 build.yml 的
+# 文件命名复用，保证"固件内描述时间"与"固件文件名时间"属于同一次构建，
+# fwupdate 才能用分钟精度正确比对（否则开始/结束相差几十分钟会误报更新）。
+NOW="$(TZ="${TZ:-Asia/Shanghai}" date '+%Y-%m-%d %H:%M:%S')"
+DATE_PART="${NOW%% *}"
+TIME_PART="${NOW#* }"
+ZWRTS="${DATE_PART}_${TIME_PART//:/}(Shanghai)"
+if [ -n "${GITHUB_WORKSPACE:-}" ]; then
+  printf '%s\n' "$ZWRTS" > "$GITHUB_WORKSPACE/.zwrt_build_ts"
+  echo "✅ 构建时间戳 -> $ZWRTS (供固件命名复用)"
+fi
+[ -z "$FW_BUILD_TIME" ] && FW_BUILD_TIME="${DATE_PART} ${TIME_PART%:??}"
 VER_CODE="$(sed -n 's/^CONFIG_VERSION_CODE="\(.*\)"$/\1/p' .config 2>/dev/null || true)"
 if [ -n "$VER_CODE" ]; then
   DESC_BODY='%D %V %C'

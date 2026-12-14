@@ -73,6 +73,7 @@ scripts/defconfig.sh          # 唯一一次 defconfig，并校验目标/机型
 - 固件目录：`bin/targets/zte/zx279133`
 - 产物按构建时间重命名并生成 `sha256sums`，同时上传为 Actions artifact。
 - Release 使用固定 tag `zwrt-<profile>-<ref>` 滚动更新，每个机型一个 prerelease；下载时取文件名时间戳最新的一份。
+- **Web 后台"固件更新"**：`patches/package/utils/fwupdate/` 里的魔改版只改了检查与识别逻辑——从本仓库按 `zwrt-<profile>-<ref>` 精确匹配对应机型的 Release，用构建时间戳（分钟精度）比对新旧；下载/校验/安装流程与上游一致。机型与分支由 `diy-part2.sh` 在编译时写入固件的 `/etc/zwrt-profile`、`/etc/zwrt-ref`，也可用 `/etc/config/fwupdate` 的 `model`、`ref` 覆盖。构建时间戳在编译开始时生成一次并复用于文件命名，保证固件内描述时间与文件名时间一致。
 
 ## 本地编译
 
