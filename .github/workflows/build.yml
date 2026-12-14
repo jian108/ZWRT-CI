@@ -13,6 +13,7 @@ env:
   IGNORE_CACHE: ${{ inputs.ignore_cache || 'false' }}
   UPLOAD_RELEASE: ${{ inputs.upload_release || 'true' }}
   PRUNE_RELEASE: ${{ inputs.prune_release || 'true' }}
+  ENABLE_FWUPDATE: ${{ inputs.fwupdate || 'false' }}
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 on:
@@ -89,6 +90,14 @@ on:
         options:
           - "true"
           - "false"
+      fwupdate:
+        description: "编译 Web 固件更新插件（指向本仓库 Release，默认关闭）"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
   schedule:
     - cron: "0 18 * * 0"
 
@@ -284,6 +293,7 @@ jobs:
       - name: Load configuration
         env:
           PROFILE: ${{ matrix.profile }}
+          ENABLE_FWUPDATE: ${{ env.ENABLE_FWUPDATE }}
         run: |
           bash scripts/prepare-config.sh "$PROFILE"
 
@@ -291,6 +301,7 @@ jobs:
         env:
           PROFILE: ${{ matrix.profile }}
           UPSTREAM_REF: ${{ env.UPSTREAM_REF }}
+          ENABLE_FWUPDATE: ${{ env.ENABLE_FWUPDATE }}
         run: |
           cd "$CACHE_ROOT"
           bash "$GITHUB_WORKSPACE/diy-part2.sh"

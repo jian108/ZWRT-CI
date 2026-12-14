@@ -9,6 +9,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="${BUILD_DIR:-$ROOT/openwrt}"
 COMMON="$ROOT/configs/common.config"
 DEVICE="$ROOT/configs/${PROFILE}.config"
+FWUPDATE_CFG="$ROOT/configs/fwupdate.config"
+ENABLE_FWUPDATE="${ENABLE_FWUPDATE:-false}"
 
 [ -f "$COMMON" ] || { echo "缺少 $COMMON" >&2; exit 1; }
 [ -f "$DEVICE" ] || { echo "缺少 $DEVICE" >&2; exit 1; }
@@ -16,14 +18,32 @@ DEVICE="$ROOT/configs/${PROFILE}.config"
 
 cat "$COMMON" "$DEVICE" > "$SRC/.config"
 
+# Optional firmware-update plugin: opt-in only (Run workflow -> fwupdate=true).
+if [ "$ENABLE_FWUPDATE" = "true" ]; then
+  [ -f "$FWUPDATE_CFG" ] || { echo "缺少 $FWUPDATE_CFG" >&2; exit 1; }
+  cat "$FWUPDATE_CFG" >> "$SRC/.config"
+  echo "已启用 fwupdate（固件更新）插件"
+else
+  echo "未启用 fwupdate（固件更新）插件（默认）"
+fi
+
 # Keep exactly one device profile selected.
 sed -i '/^CONFIG_TARGET_zte_zx279133_DEVICE_.*=/d' "$SRC/.config"
 echo "CONFIG_TARGET_zte_zx279133_DEVICE_${PROFILE}=y" >> "$SRC/.config"
 
 # Extra patches: relative paths under patches/ mirror the upstream source tree.
+# fwupdate overlays are applied only when the plugin is enabled.
 if [ -d "$ROOT/patches" ]; then
   while IFS= read -r -d '' patch; do
     rel="${patch#"$ROOT/patches/"}"
+    case "$rel" in
+      package/utils/fwupdate/*)
+        if [ "$ENABLE_FWUPDATE" != "true" ]; then
+          echo "跳过 fwupdate 补丁（未启用）: $rel"
+          continue
+        fi
+        ;;
+    esac
     mkdir -p "$SRC/$(dirname "$rel")"
     cp "$patch" "$SRC/$rel"
     echo "应用补丁文件: $rel"

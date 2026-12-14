@@ -90,10 +90,10 @@ fi
 # 2b) 固件更新客户端（fwupdate）用的机型/分支标识。
 # 打进固件的 /etc/zwrt-profile 与 /etc/zwrt-ref，供魔改版 fwupdate.uc
 # 精确匹配 Release tag：zwrt-<profile>-<ref>。保留配置升级时会随 sysupgrade 更新。
-if [ -n "${PROFILE:-}" ]; then
+if [ "${ENABLE_FWUPDATE:-false}" = "true" ] && [ -n "${PROFILE:-}" ]; then
   printf '%s\n' "$PROFILE" > files/etc/zwrt-profile
   printf '%s\n' "${UPSTREAM_REF:-master}" > files/etc/zwrt-ref
-  echo "✅ 固件更新标识 -> profile=${PROFILE} ref=${UPSTREAM_REF:-master}"
+  echo "✅ 固件更新标识 -> profile=${PROFILE} ref=${UPSTREAM_REF:-master}（fwupdate 已启用）"
 fi
 
 # 3) LuCI 语言与主题兜底：仅在用户未设置时才写，保留配置升级不覆盖
