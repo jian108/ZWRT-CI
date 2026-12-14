@@ -84,7 +84,7 @@ on:
         default: false
         type: boolean
       sel_zte_g7615:
-        description: "☑ ZTE ZXHN G7615（仅 initramfs）"
+        description: "☑ ZTE ZXHN G7615"
         required: false
         default: false
         type: boolean
@@ -99,7 +99,7 @@ on:
         default: false
         type: boolean
       sel_zte_g7715v5:
-        description: "☑ ZTE ZXHN G7715V5（仅 initramfs）"
+        description: "☑ ZTE ZXHN G7715V5"
         required: false
         default: false
         type: boolean
@@ -209,10 +209,10 @@ jobs:
             {"key":"zte_f7015tv3","name":"ZTE ZXHN F7015TV3","profile":"zte_f7015tv3"},
             {"key":"zte_f7015uv3b","name":"ZTE ZXHN F7015UV3b","profile":"zte_f7015uv3b"},
             {"key":"zte_f7615uv3b","name":"ZTE ZXHN F7615UV3b","profile":"zte_f7615uv3b"},
-            {"key":"zte_g7615","name":"ZTE ZXHN G7615 (initramfs)","profile":"zte_g7615"},
+            {"key":"zte_g7615","name":"ZTE ZXHN G7615","profile":"zte_g7615"},
             {"key":"zte_g7615av5","name":"ZTE ZXHN G7615AV5","profile":"zte_g7615av5"},
             {"key":"zte_g7615v2","name":"ZTE ZXHN G7615V2","profile":"zte_g7615v2"},
-            {"key":"zte_g7715v5","name":"ZTE ZXHN G7715V5 (initramfs)","profile":"zte_g7715v5"},
+            {"key":"zte_g7715v5","name":"ZTE ZXHN G7715V5","profile":"zte_g7715v5"},
             {"key":"cmdc_hx5-9salite","name":"CMDC HX5-9saLite","profile":"cmdc_hx5-9salite"},
             {"key":"skyworth_sk-d840n","name":"Skyworth SK-D840N","profile":"skyworth_sk-d840n"},
             {"key":"skyworth_sk-d849n-cu","name":"Skyworth SK-D849N CU","profile":"skyworth_sk-d849n-cu"}
