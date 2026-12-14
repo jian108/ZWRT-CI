@@ -2,7 +2,7 @@
 
 中兴 ZX279133 / ZX279132 系列路由与光猫的 **GitHub Actions 云编译仓库**。
 
-- **上游源码**：[fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt `v25.12.1` + Linux 7.3，默认分支 `master`）
+- **上游源码**：[fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt `v25.12.1` + Linux 7.3，默认分支 `next`；`master` 已停更，仅保留兼容）
 - 本仓库**只保存编译配置、脚本与工作流**；编译时从云端拉取上游源码，源码树结构保持不变。
 
 ## 支持机型
@@ -34,7 +34,7 @@ Target 为 `zte / zx279133`，下列 profile 与上游 `target/linux/zte/image/`
 在 Actions 页面选择 **Build ZWRT Firmware** → **Run workflow**：
 
 - `device`：机型；`all` 表示全部（默认同时最多 3 个并发，避免 runner 资源不足）
-- `upstream_ref`：上游分支，可选 `master`（默认）/ `next`
+- `upstream_ref`：上游分支，可选 `next`（默认）/ `master`（停更分支，仅用于复现旧固件）
 - `plugins`：可选插件（`none` / `common` / `all` / 空格分隔的包名）
 - `scope`：`firmware` 正常出包；`toolchain-only` 仅预热缓存
 - `ignore_cache`：忽略缓存强制重编
@@ -59,6 +59,7 @@ scripts/defconfig.sh          # 唯一一次 defconfig，并校验目标/机型
 ## 修改配置
 
 - **增加软件包**：编辑 `configs/common.config` 或对应机型的 `configs/<profile>.config`。
+- **Mesh / EasyMesh 控制器**：`configs/common.config` 已全局启用 `CONFIG_PACKAGE_zte-meshd=y` 与 `CONFIG_PACKAGE_luci-app-zte-mesh=y`（需上游 `next` 分支；`master` 源码不含这两个包，defconfig 会忽略）。
 - **新增机型**：在上游 `target/linux/zte/image/Makefile`（及其 `boards/*.mk`）确认 Profile 名，新建同名 `.config`，并在 `build.yml` 矩阵加入一项。
 - **补丁**：按上游相对路径放到 `patches/`，例如 `patches/target/linux/zte/patches-7.3/`；构建时按相对路径覆盖同名文件。
 
@@ -81,6 +82,6 @@ scripts/defconfig.sh          # 唯一一次 defconfig，并校验目标/机型
 需要 Ubuntu/Debian 环境（上游源码要求 Perl、Python3、build-essential 等完整依赖）：
 
 ```bash
-bash scripts/build.sh zte_g7615av5 master
+bash scripts/build.sh zte_g7615av5 next
 # 可选：BUILD_DIR=/path/to/ZWRT DIY_PLUGINS=common bash scripts/build.sh ...
 ```

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 PROFILE="${1:?Usage: build.sh <profile> [upstream_ref]}"
-REF="${2:-master}"
+REF="${2:-next}"
 UPSTREAM_URL="${UPSTREAM_URL:-https://github.com/fxfall/ZWRT.git}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

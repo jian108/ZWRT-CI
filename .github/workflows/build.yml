@@ -44,7 +44,7 @@ on:
       upstream_ref:
         description: "上游分支"
         required: false
-        default: master
+        default: next
         type: choice
         options:
           - master
@@ -164,7 +164,7 @@ jobs:
         run: |
           set -euo pipefail
           REF="${UPSTREAM_REF_INPUT}"
-          if [ -z "$REF" ] || [ "$REF" = "auto" ]; then REF="master"; fi
+          if [ -z "$REF" ] || [ "$REF" = "auto" ]; then REF="next"; fi
           echo "UPSTREAM_REF=${REF}" >> "$GITHUB_ENV"
           echo "BUILD_SCOPE=${{ inputs.scope || 'firmware' }}" >> "$GITHUB_ENV"
           echo "源码: ${REPO_URL} @ ${REF}"
