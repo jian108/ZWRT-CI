@@ -147,6 +147,82 @@ else
   echo "::warning::未找到 $DETECT_UC，跳过 WiFi 启用补丁"
 fi
 
+# 4b) G7615 (ZX279132) WiFi 修复，仅对 zte_g7615 机型生效：
+#     a) 启用 PCIe RC0/RC1 + 对应 MSI 控制器。上游为 wired-only 禁用了
+#        msi0/pcie0/msi1/pcie1，导致 MT7916 (14c3:7906) 从未被枚举。
+#        msi2/pcie2/woe 保持上游原样，避免未验证的冷启动风险。
+#     b) 覆盖校准热插拔脚本：默认 wlan 分区失败时，按 mtd name 定位
+#        usercfg 分区再提取（G7615 出厂 EEPROM 在 usercfg 而非 wlan）。
+if [ "${PROFILE:-}" = "zte_g7615" ]; then
+  G7615_DTS="target/linux/zte/files/arch/arm64/boot/dts/zte/zx279132-zte-g7615.dts"
+  if [ -f "$G7615_DTS" ]; then
+    python3 - "$G7615_DTS" <<'PYEOF'
+import sys, re
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+changed = []
+for node in ('msi0', 'pcie0', 'msi1', 'pcie1'):
+    pat = re.compile(r'(&' + node + r'\s*\{)(.*?)(\n\};)', re.S)
+    def repl(m):
+        body = m.group(2)
+        if 'status = "disabled"' in body:
+            body = body.replace('status = "disabled"', 'status = "okay"', 1)
+            changed.append(node)
+        return m.group(1) + body + m.group(3)
+    s = pat.sub(repl, s, count=1)
+open(p, 'w', encoding='utf-8').write(s)
+print("✅ G7615 DTS 启用 PCIe/MSI:", ",".join(changed) if changed else "无需修改")
+PYEOF
+  else
+    echo "::warning::未找到 $G7615_DTS，G7615 PCIe 未启用"
+  fi
+
+  # 直接覆盖源码树 base-files 的校准脚本（核心包，initramfs.itb 必定包含），
+  # 而非 files/ 覆盖层——G7615 只出 initramfs，files/ 不一定进入镜像。
+  G7615_HOTPLUG="target/linux/zte/zx279133/base-files/etc/hotplug.d/firmware/11-mt7916-caldata"
+  mkdir -p "$(dirname "$G7615_HOTPLUG")"
+  cat > "$G7615_HOTPLUG" <<'EOF'
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# G7615: extract MT7916 per-unit 4 KiB EEPROM from wlan or usercfg partition.
+[ -n "$FIRMWARE" ] || exit 0
+[ -e "/lib/firmware/$FIRMWARE" ] && exit 0
+case "$FIRMWARE" in
+mediatek/mt7916_eeprom.bin|mt7916_eeprom.bin|\
+mediatek/mt7915_eeprom.bin|mediatek/mt7915_eeprom_dbdc.bin) ;;
+*) exit 0 ;;
+esac
+[ -x /usr/sbin/zte-wlan-caldata ] || exit 0
+
+stage="/tmp/zte-wlan/${FIRMWARE##*/}"
+mkdir -p "/tmp/zte-wlan" "/lib/firmware/${FIRMWARE%/*}" || exit 0
+
+# 1) 常规机型：默认 wlan 分区
+if /usr/sbin/zte-wlan-caldata -e "$stage" >/dev/kmsg 2>&1 || \
+   /usr/sbin/zte-wlan-caldata -e "$stage" >/dev/null 2>&1; then
+  ln -sf "$stage" "/lib/firmware/$FIRMWARE"
+  exit 0
+fi
+
+# 2) G7615：出厂 EEPROM 在 usercfg 分区，按 mtd name 动态定位
+for n in /sys/class/mtd/mtd*/name; do
+  [ -r "$n" ] || continue
+  b="$(basename "$(dirname "$n")")"
+  case "$b" in *r*) continue ;; esac
+  [ "$(cat "$n" 2>/dev/null)" = "usercfg" ] || continue
+  dev="/dev/$b"
+  if /usr/sbin/zte-wlan-caldata -i "$dev" -e "$stage" >/dev/kmsg 2>&1 || \
+     /usr/sbin/zte-wlan-caldata -i "$dev" -e "$stage" >/dev/null 2>&1; then
+    ln -sf "$stage" "/lib/firmware/$FIRMWARE"
+    break
+  fi
+done
+exit 0
+EOF
+  chmod +x "$G7615_HOTPLUG"
+  echo "✅ G7615 WiFi 校准脚本已覆盖（wlan → usercfg 回退）"
+fi
+
 # 5) 固件版本信息：只追加构建时间
 # 构建时间戳在编译开始时统一确定一次，写入 .zwrt_build_ts 供 build.yml 的
 # 文件命名复用，保证"固件内描述时间"与"固件文件名时间"属于同一次构建，
