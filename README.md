@@ -19,8 +19,8 @@ Target 为 `zte / zx279133`，下列 profile 与上游 `target/linux/zte/image/`
 | `zte_f7015tv3` | `zte_f7015tv3` | ZTE ZXHN F7015TV3 | sysupgrade.bin + initramfs.itb |
 | `zte_f7015uv3b` | `zte_f7015uv3b` | ZTE ZXHN F7015UV3b | sysupgrade.bin + initramfs.itb |
 | `zte_f7615uv3b` | `zte_f7615uv3b` | ZTE ZXHN F7615UV3b | sysupgrade.bin + initramfs.itb |
-| `zte_g7615` | `zte_g7615` | ZTE ZXHN G7615（测试，64 位 FIT） | 仅 initramfs.itb |
-| `zte_g7615av5` | `zte_g7615av5` | ZTE ZXHN G7615AV5（已实测） | sysupgrade.bin + initramfs.itb |
+| `zte_g7615` | `zte_g7615` | ZTE ZXHN G7615 | sysupgrade.bin + initramfs.itb |
+| `zte_g7615av5` | `zte_g7615av5` | ZTE ZXHN G7615AV5 | sysupgrade.bin + initramfs.itb |
 | `zte_g7615v2` | `zte_g7615v2` | ZTE ZXHN G7615V2（测试） | sysupgrade.bin + initramfs.itb |
 | `zte_g7715v5` | `zte_g7715v5` | ZTE ZXHN G7715V5（测试，WiFi 7） | 仅 initramfs.itb |
 | `cmdc_hx5-9salite` | `cmdc_hx5-9salite` | CMDC HX5-9saLite | sysupgrade.bin + initramfs.itb |
@@ -60,7 +60,6 @@ scripts/defconfig.sh          # 唯一一次 defconfig，并校验目标/机型
 ## 修改配置
 
 - **增加软件包**：编辑 `configs/common.config` 或对应机型的 `configs/<profile>.config`。
-- **Mesh / EasyMesh 控制器**：`configs/common.config` 已全局启用 `CONFIG_PACKAGE_zte-meshd=y` 与 `CONFIG_PACKAGE_luci-app-zte-mesh=y`（需上游 `next` 分支；`master` 源码不含这两个包，defconfig 会忽略）。
 - **新增机型**：在上游 `target/linux/zte/image/Makefile`（及其 `boards/*.mk`）确认 Profile 名，新建同名 `.config`，并在 `build.yml` 矩阵加入一项。
 - **补丁**：按上游相对路径放到 `patches/`，例如 `patches/target/linux/zte/patches-7.3/`；构建时按相对路径覆盖同名文件。
 
