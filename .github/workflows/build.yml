@@ -34,6 +34,8 @@ on:
           - zte_f7015tv3
           - zte_f7015uv3b
           - zte_f7615uv3b
+          - zte_f7615mv3
+          - zte_f7615mv30
           - zte_g7615v2
           - zte_g7715v5
           - cmdc_hx5-9salite
@@ -81,6 +83,16 @@ on:
         type: boolean
       sel_zte_f7615uv3b:
         description: "☑ ZTE ZXHN F7615UV3b"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_f7615mv3:
+        description: "☑ ZTE ZXHN F7615MV3（仅 initramfs）"
+        required: false
+        default: false
+        type: boolean
+      sel_zte_f7615mv30:
+        description: "☑ ZTE ZXHN F7615MV30"
         required: false
         default: false
         type: boolean
@@ -210,6 +222,8 @@ jobs:
             {"key":"zte_f7015tv3","name":"ZTE ZXHN F7015TV3","profile":"zte_f7015tv3"},
             {"key":"zte_f7015uv3b","name":"ZTE ZXHN F7015UV3b","profile":"zte_f7015uv3b"},
             {"key":"zte_f7615uv3b","name":"ZTE ZXHN F7615UV3b","profile":"zte_f7615uv3b"},
+            {"key":"zte_f7615mv3","name":"ZTE ZXHN F7615MV3 (initramfs)","profile":"zte_f7615mv3"},
+            {"key":"zte_f7615mv30","name":"ZTE ZXHN F7615MV30","profile":"zte_f7615mv30"},
             {"key":"zte_g7615","name":"ZTE ZXHN G7615","profile":"zte_g7615"},
             {"key":"zte_g7615av5","name":"ZTE ZXHN G7615AV5","profile":"zte_g7615av5"},
             {"key":"zte_g7615v2","name":"ZTE ZXHN G7615V2","profile":"zte_g7615v2"},
