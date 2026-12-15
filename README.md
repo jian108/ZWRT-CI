@@ -70,6 +70,10 @@ scripts/defconfig.sh          # 唯一一次 defconfig，并校验目标/机型
 - `diy-part2.sh`：默认时区 `CST-8 / Asia/Shanghai`（含保留配置升级的 uci-defaults）；主机名按机型生成；LuCI 默认语言 zh_cn、Design 主题兜底；固件版本只追加构建时间；WiFi 首次开机默认启用（若上游 mac80211.uc 仍按无默认配置禁用）。
 - 需要额外开机文件可在本仓库创建 `files/`，`prepare-config.sh` 会复制到上游源码根目录。
 
+## 内建修复
+
+- **G7615AV5 / G7715V5 有线 WAN 无法联网**（`patches/package/zte/zte-core/src/wan_ports.c`）：这两类机型使用 ZX279201 伴生芯片，2.5G `lan1` 网口（`zx279133-eth`，设备树带 `zte,companion-port`）的 hw_port(5) 实际是 SoC 到伴生芯片的 10GBASE-R 互联口。原版 `zx279133-wan-ports` 把 `lan1` 当 WAN 时会让驱动改写该互联口的 PPU 协议表 / `iswanport` 属性，导致网口 CPU 发送路径失效（`udhcpc` 发 discover、`tcpdump` 可见出包、`xmac_tx_frames` 增长，但对端收不到）。覆盖版 `wan_ports.c` 在检测到 `zte,companion-port` 时跳过把 `zx279133-eth` 加入 NPU WAN 角色同步，`lan1` 保持 LAN 角色并作为普通软件转发 WAN 口使用；PON / 直连 GE 口 WAN 与 `lan1` 作 LAN 口的行为不变。详见 `patches/README.md`。
+
 ## 产物与发布
 
 - 固件目录：`bin/targets/zte/zx279133`
