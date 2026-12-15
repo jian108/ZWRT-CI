@@ -42,7 +42,8 @@ on:
           - zte_zxslc-sr1010
           - zte_zxslc-sr1010-max
       # 多选机型：勾选任意一项即按勾选列表构建（忽略上面的 device 单选）；
-      # 一个都不勾时回退到 device。最多并发 3 个，避免 runner 资源不足。
+      # 一个都不勾时回退到 device。最多并发 8 个；每个任务使用独立 runner，
+      # 公开仓库并发额度足够，调高后全量编译的轮次从 5 轮降到 2 轮。
       sel_zte_zxslc_sr1010:
         description: "☑ ZTE ZXSLC SR1010"
         required: false
@@ -240,6 +241,9 @@ jobs:
             echo "::error::未匹配到机型（勾选=${CHECKED:-无}，单选=$SELECTED）"
             exit 1
           fi
+          # 只让第一个矩阵任务写共享缓存（toolchain / ccache），避免多个任务
+          # 同时保存同一个 cache key 产生冲突；其余任务只读缓存。
+          MATRIX=$(echo "$MATRIX" | jq -c '.include[0].cache_writer = true')
           echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
 
   build:
@@ -249,7 +253,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 8
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - name: Checkout
@@ -271,13 +275,14 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
             /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/lib/jvm 2>/dev/null || true
           sudo docker image prune --all --force 2>/dev/null || true
-          sudo -E apt-get -yqq purge firefox snapd 2>/dev/null || true
           sudo swapoff -a 2>/dev/null || true
           sudo rm -f /swapfile
           sudo fallocate -l 8G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile && sudo swapon /swapfile
           sudo -E apt-get -yqq update
+          # 只安装编译依赖；不再 purge firefox/snapd、autoremove 或 clean，
+          # 这些步骤每次白白占用约 2~3 分钟且不影响构建环境。
           sudo -E apt-get -yqq install --no-install-recommends \
             ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk \
@@ -288,8 +293,6 @@ jobs:
             python3-pip python3-ply python3-docutils python3-pyelftools python3-setuptools \
             qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
             upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd file
-          sudo -E apt-get -yqq autoremove --purge
-          sudo -E apt-get -yqq clean
           sudo -E timedatectl set-timezone "$TZ" 2>/dev/null || true
           echo "磁盘:"; df -hT
           echo "内存:"; free -h
@@ -329,26 +332,46 @@ jobs:
           cd "$CACHE_ROOT"
           SAFE_REF=$(printf '%s' "$UPSTREAM_REF" | tr -c 'A-Za-z0-9._-' '-')
           COMMIT=$(git rev-parse --short HEAD)
-          KEY="zwrt-${SAFE_REF}-${COMMIT}"
-          echo "key=${KEY}" >> "$GITHUB_OUTPUT"
-          echo "restore=zwrt-${SAFE_REF}-" >> "$GITHUB_OUTPUT"
+          RUN_ID="${GITHUB_RUN_ID:-$(date +%s)}"
+          RUN_ATTEMPT="${GITHUB_RUN_ATTEMPT:-1}"
+          # toolchain 缓存只在冷启动时写一次；ccache 每次运行用独立 key 追加保存，
+          # 下次通过 restore-keys 前缀恢复最新一份（旧版本只在工具链冷编时保存，
+          # 导致命中缓存后 toolchain 步骤被跳过、ccache 永远不更新）。
+          echo "tool-key=zwrt-tool-${SAFE_REF}-${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "tool-restore=zwrt-tool-${SAFE_REF}-" >> "$GITHUB_OUTPUT"
+          echo "ccache-key=zwrt-ccache-${SAFE_REF}-${RUN_ID}-a${RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          echo "ccache-restore=zwrt-ccache-${SAFE_REF}-" >> "$GITHUB_OUTPUT"
           echo "dl-key=zwrt-dl-${SAFE_REF}-$(date +%Y%W)" >> "$GITHUB_OUTPUT"
           echo "dl-restore=zwrt-dl-${SAFE_REF}-" >> "$GITHUB_OUTPUT"
           echo "safe_ref=${SAFE_REF}" >> "$GITHUB_OUTPUT"
           echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
-          echo "缓存键: ${KEY}"
+          echo "缓存键: tool=zwrt-tool-${SAFE_REF}-${COMMIT}, ccache=zwrt-ccache-${SAFE_REF}-${RUN_ID}-a${RUN_ATTEMPT}"
 
-      - name: Restore build cache
+      - name: Restore toolchain cache
         id: cache-restore
         if: ${{ env.IGNORE_CACHE != 'true' }}
         uses: actions/cache/restore@v5
         with:
-          key: ${{ steps.cache-key.outputs.key }}
-          restore-keys: ${{ steps.cache-key.outputs.restore }}
+          key: ${{ steps.cache-key.outputs.tool-key }}
+          # 第二行兼容旧版 zwrt-<ref>-<commit>-final 缓存，实现平滑迁移
+          restore-keys: |
+            ${{ steps.cache-key.outputs.tool-restore }}
+            zwrt-${{ steps.cache-key.outputs.safe_ref }}-
           path: |
-            ${{ env.CACHE_ROOT }}/.ccache
             ${{ env.CACHE_ROOT }}/staging_dir/host*
             ${{ env.CACHE_ROOT }}/staging_dir/tool*
+
+      - name: Restore ccache cache
+        id: ccache-restore
+        if: ${{ env.IGNORE_CACHE != 'true' }}
+        uses: actions/cache/restore@v5
+        with:
+          key: ${{ steps.cache-key.outputs.ccache-key }}
+          # 第二行兼容旧版缓存中附带的 .ccache，实现平滑迁移
+          restore-keys: |
+            ${{ steps.cache-key.outputs.ccache-restore }}
+            zwrt-${{ steps.cache-key.outputs.safe_ref }}-
+          path: ${{ env.CACHE_ROOT }}/.ccache
 
       - name: Restore dl cache
         id: dl-restore
@@ -415,7 +438,7 @@ jobs:
           cd "$CACHE_ROOT"
           for i in 1 2 3; do
             echo "===== tools/toolchain 下载 第 $i 次 ====="
-            make tools/download toolchain/download -j8 && break
+            make tools/download toolchain/download -j16 && break
             sleep 5
           done
           find dl -size -1024c -type f -delete 2>/dev/null || true
@@ -434,15 +457,14 @@ jobs:
           make toolchain/install -j"$(nproc)" || make toolchain/install -j1 V=s
           mkdir -p tmp && echo 1 > tmp/.build
 
-      - name: Save build cache (right after toolchain)
+      - name: Save toolchain cache
         if: >-
-          ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.cache-restore.outputs.cache-hit != 'true' }}
+          ${{ !cancelled() && matrix.cache_writer == true && steps.toolchain.outcome == 'success' }}
         uses: actions/cache/save@v5
         continue-on-error: true
         with:
-          key: ${{ steps.cache-key.outputs.key }}-early
+          key: ${{ steps.cache-key.outputs.tool-key }}
           path: |
-            ${{ env.CACHE_ROOT }}/.ccache
             ${{ env.CACHE_ROOT }}/staging_dir/host*
             ${{ env.CACHE_ROOT }}/staging_dir/tool*
 
@@ -451,7 +473,7 @@ jobs:
         run: |
           cd "$CACHE_ROOT"
           for i in 1 2 3; do
-            make download -j8 && break
+            make download -j16 && break
             sleep 5
           done
           find dl -size -1024c -type f -delete 2>/dev/null || true
@@ -464,6 +486,13 @@ jobs:
         with:
           key: ${{ steps.cache-key.outputs.dl-key }}
           path: ${{ env.CACHE_ROOT }}/dl
+
+      - name: Show ccache stats (before compile)
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
+        env:
+          CCACHE_DIR: ${{ env.CACHE_ROOT }}/.ccache
+        run: |
+          command -v ccache >/dev/null 2>&1 && ccache -s || true
 
       - name: Compile firmware
         id: compile
@@ -526,6 +555,13 @@ jobs:
           echo "status=success" >> "$GITHUB_OUTPUT"
           echo "FILE_DATE=_$(date '+%Y%m%d%H%M')" >> "$GITHUB_ENV"
 
+      - name: Show ccache stats (after compile)
+        if: ${{ !cancelled() && env.BUILD_SCOPE != 'toolchain-only' }}
+        env:
+          CCACHE_DIR: ${{ env.CACHE_ROOT }}/.ccache
+        run: |
+          command -v ccache >/dev/null 2>&1 && ccache -s || true
+
       - name: Upload build logs on failure
         if: failure()
         uses: actions/upload-artifact@v6
@@ -534,17 +570,16 @@ jobs:
           path: build-logs/
           if-no-files-found: ignore
 
-      - name: Save build cache
+      - name: Save ccache cache
+        # 只由第一个矩阵任务保存，避免多个任务同时上传同一个 key；
+        # 编译成功或失败都保存（失败时的部分对象下次仍可复用）。
         if: >-
-          ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.cache-restore.outputs.cache-hit != 'true' }}
+          ${{ !cancelled() && matrix.cache_writer == true && steps.compile.outcome != 'skipped' }}
         uses: actions/cache/save@v5
         continue-on-error: true
         with:
-          key: ${{ steps.cache-key.outputs.key }}-final
-          path: |
-            ${{ env.CACHE_ROOT }}/.ccache
-            ${{ env.CACHE_ROOT }}/staging_dir/host*
-            ${{ env.CACHE_ROOT }}/staging_dir/tool*
+          key: ${{ steps.cache-key.outputs.ccache-key }}
+          path: ${{ env.CACHE_ROOT }}/.ccache
 
       - name: Organize firmware
         id: organize
