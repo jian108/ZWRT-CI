@@ -8,9 +8,9 @@
 //   * Picks the release whose tag is exactly zwrt-<profile>-<ref>, where
 //     <profile> and <ref> are read from /etc/zwrt-profile and /etc/zwrt-ref
 //     (written at build time by diy-part2.sh).
-//   * Recognises ZWRT-CI images named ...-YYYY-MM-DD_HHMMSS(Shanghai).bin
-//     and compares build timestamps (minute precision) instead of the
-//     upstream "r<count>-<hash>" revision.
+//   * Recognises ZWRT-CI images named ...-YYYY-MM-DD_HHMMSS.bin (and the
+//     older ...-YYYY-MM-DD_HHMMSS(Shanghai).bin) and compares build timestamps
+//     (minute precision) instead of the upstream "r<count>-<hash>" revision.
 //
 // Download / verify / upgrade are intentionally left identical to upstream.
 //
@@ -174,7 +174,7 @@ function curl(cfg, args) {
 // upstream r<count>-<hash> naming as a fallback.
 function release_image(rel) {
 	for (let a in rel.assets || []) {
-		let m = match(a.name, /-([0-9]{4}-[0-9]{2}-[0-9]{2})_([0-9]{2})([0-9]{2})[0-9]{2}\([^)]*\)\.bin$/);
+		let m = match(a.name, /-([0-9]{4}-[0-9]{2}-[0-9]{2})_([0-9]{2})([0-9]{2})[0-9]{2}(\([^)]*\))?\.bin$/);
 		let parsed = null;
 
 		if (m)

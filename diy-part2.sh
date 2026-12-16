@@ -5,7 +5,6 @@
 #   2) 主机名 = 机型名
 #   3) LuCI 默认语言 zh_cn / 默认主题兜底（不覆盖用户已选主题）
 #   4) 固件版本只追加构建时间（不带作者）
-#   5) WiFi 首次开机默认启用（若上游 ucode 仍按无默认配置禁用）
 #
 # 运行目录：上游源码根目录；时机：.config 已写入、make defconfig 之前。
 # ================================================================
@@ -134,27 +133,16 @@ if [ -f .config ]; then
   echo "CONFIG_PACKAGE_${pkg}=y" >> .config
 fi
 
-# 4) WiFi 首次开机启用：上游 mac80211.uc 若按 defaults 判定则改为 disabled=0
-DETECT_UC="package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
-if [ -f "$DETECT_UC" ]; then
-  if grep -qF "disabled='\${defaults ? 0 : 1}'" "$DETECT_UC"; then
-    sed -i "s/disabled='\${defaults ? 0 : 1}'/disabled='0'/" "$DETECT_UC"
-    echo "✅ WiFi 首次开机启用：$DETECT_UC disabled -> 0"
-  else
-    echo "✅ WiFi 首次开机启用：$DETECT_UC 无需修改"
-  fi
-else
-  echo "::warning::未找到 $DETECT_UC，跳过 WiFi 启用补丁"
-fi
-
-# 5) 固件版本信息：只追加构建时间
+# 4) 固件版本信息：只追加构建时间
+# WiFi 首次启用的补丁已删除：上游 next 的 mac80211.uc 已是 disabled='0'，
+# 无需再改；旧补丁匹配不到源码，属于死代码。
 # 构建时间戳在编译开始时统一确定一次，写入 .zwrt_build_ts 供 build.yml 的
 # 文件命名复用，保证"固件内描述时间"与"固件文件名时间"属于同一次构建，
 # fwupdate 才能用分钟精度正确比对（否则开始/结束相差几十分钟会误报更新）。
 NOW="$(TZ="${TZ:-Asia/Shanghai}" date '+%Y-%m-%d %H:%M:%S')"
 DATE_PART="${NOW%% *}"
 TIME_PART="${NOW#* }"
-ZWRTS="${DATE_PART}_${TIME_PART//:/}(Shanghai)"
+ZWRTS="${DATE_PART}_${TIME_PART//:/}"
 if [ -n "${GITHUB_WORKSPACE:-}" ]; then
   printf '%s\n' "$ZWRTS" > "$GITHUB_WORKSPACE/.zwrt_build_ts"
   echo "✅ 构建时间戳 -> $ZWRTS (供固件命名复用)"

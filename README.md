@@ -47,17 +47,28 @@ Target 为 `zte / zx279133`，下列 profile 与上游 `target/linux/zte/image/`
 ## 仓库结构
 
 ```
-.github/workflows/build.yml   # 云编译工作流
-configs/common.config         # 通用配置（含可选插件开关示例）
-configs/<profile>.config      # 每个机型的 Target Profile 配置
-diy-part1.sh                  # 拉取可选插件到 package/custom
-diy-part2.sh                  # 时区 / 主机名 / LuCI 语言主题 / 固件版本 / WiFi 默认启用
-files/                        # 自定义覆盖层，prepare-config.sh 复制到源码根
-patches/                      # 额外补丁，路径与上游源码树一致
-scripts/build.sh              # 本地一键编译
-scripts/prepare-config.sh     # 生成 .config + 复制补丁与 files/
-scripts/defconfig.sh          # 唯一一次 defconfig，并校验目标/机型
+.github/workflows/build.yml            # 云编译工作流
+.github/workflows/cache-keepalive.yml  # 缓存保活：每 3 天恢复一次各缓存族最新一代，防 7 天回收
+.github/workflows/cache-clean.yml      # 缓存清理：每周 rollover，手动可 all/prefix/runs
+configs/common.config                  # 通用配置（含可选插件开关示例）
+configs/<profile>.config               # 每个机型的 Target Profile 配置
+diy-part1.sh                           # 拉取可选插件到 package/custom
+diy-part2.sh                           # 时区 / 主机名 / LuCI 语言主题 / 固件版本
+files/                                 # 自定义覆盖层，prepare-config.sh 复制到源码根
+patches/                               # 额外补丁，路径与上游源码树一致
+scripts/build.sh                       # 本地一键编译
+scripts/prepare-config.sh              # 生成 .config + 复制补丁与 files/
+scripts/defconfig.sh                   # 唯一一次 defconfig，并校验目标/机型
+scripts/cache-roll.jq                  # 缓存 rollover 族规则（clean 工作流用）
 ```
+
+## 缓存维护
+
+Actions 缓存 7 天无访问会被自动回收，`cache-keepalive.yml` 每 3 天把每个缓存族
+（`zwrt-tool-*` / `zwrt-ccache-*` / `zwrt-dl-*` / 旧版 `zwrt-<ref>-*-final|early`）
+最新的一条真实恢复一次以刷新访问时间；`cache-clean.yml` 每周一按同一族规则做
+rollover（每族只留最新一代），也可手动选 `all` 清空缓存、`prefix` 按前缀删、
+`runs` 清理构建历史。族规则统一在 `scripts/cache-roll.jq`。
 
 ## 修改配置
 
@@ -69,7 +80,7 @@ scripts/defconfig.sh          # 唯一一次 defconfig，并校验目标/机型
 
 - `diy-part1.sh`：`plugins=common` 拉 passwall / smartdns / mosdns / taskplan / nikki / fluent；`all` 拉全部插件；也可填空格分隔的包名。拉取到 `package/custom/`，源码树或 feeds 已有同名包会跳过，失败只告警不中断编译。
 - **拉了包不等于会编译**：还要在 `configs/common.config` 里取消对应 `CONFIG_PACKAGE_xxx=y` 的注释。
-- `diy-part2.sh`：默认时区 `CST-8 / Asia/Shanghai`（含保留配置升级的 uci-defaults）；主机名按机型生成；LuCI 默认语言 zh_cn、Design 主题兜底；固件版本只追加构建时间；WiFi 首次开机默认启用（若上游 mac80211.uc 仍按无默认配置禁用）。
+- `diy-part2.sh`：默认时区 `CST-8 / Asia/Shanghai`（含保留配置升级的 uci-defaults）；主机名按机型生成；LuCI 默认语言 zh_cn、Design 主题兜底；固件版本只追加构建时间。WiFi 首次启用由上游 `mac80211.uc`（`disabled='0'`）负责，不再单独打补丁。
 - 需要额外开机文件可在本仓库创建 `files/`，`prepare-config.sh` 会复制到上游源码根目录。
 
 ## 产物与发布
