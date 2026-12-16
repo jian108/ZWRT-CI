@@ -398,19 +398,16 @@ jobs:
 
       - name: Prepare restored cache
         if: ${{ steps.cache-restore.outputs.cache-matched-key != '' }}
+        env:
+          # 精确命中 = 这份缓存就是当前上游提交编的（tool-key 含 commit）。
+          # 只有精确命中才保留 tools/toolchain 的 compile 戳让 world 跳过；
+          # 前缀回退来自别的提交、源码可能已变，需删戳重编（由 ccache 加速）。
+          CACHE_EXACT: ${{ steps.cache-restore.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: |
           cd "$CACHE_ROOT"
-          mkdir -p tmp
-          echo 1 > tmp/.build
-          # 新 clone 的 tools/、toolchain/ 源码 mtime 比缓存里的 stamp 新；
-          # 完整 make 会通过 scripts/timestamp.pl 判定 stamp 过期，哪怕
-          # Build tools & toolchain 已跳过，仍会在 Compile firmware 里重编两者。
-          # 把缓存恢复出来的 stamp 刷新到当前时间，让完整 make 真正跳过。
-          find staging_dir -path '*/stamp/*' -type f -exec touch {} + 2>/dev/null || true
-          for f in staging_dir/.prepared staging_dir/host/.prereq-build; do
-            [ -f "$f" ] && touch "$f"
-          done
           echo "缓存来源: ${{ steps.cache-restore.outputs.cache-matched-key }}"
+          echo "精确命中: ${CACHE_EXACT}"
+          bash "$GITHUB_WORKSPACE/scripts/build-cache.sh" prepare "$CACHE_ROOT"
 
       - name: Update & install feeds
         run: |
@@ -478,6 +475,10 @@ jobs:
           make tools/install -j"$(nproc)" || make tools/install -j1 V=s
           make toolchain/install -j"$(nproc)" || make toolchain/install -j1 V=s
           mkdir -p tmp && echo 1 > tmp/.build
+          # 冻结 host 包的 build_dir 戳到 staging_dir/host/.builddir-stamps，
+          # 随下面的 Save toolchain cache 一起保存。下一轮缓存恢复后由
+          # build-cache.sh prepare 的 thaw 还原，避免 host 包重复自举。
+          bash "$GITHUB_WORKSPACE/scripts/build-cache.sh" freeze "$CACHE_ROOT" || true
 
       - name: Save toolchain cache
         if: >-
@@ -489,6 +490,32 @@ jobs:
           path: |
             ${{ env.CACHE_ROOT }}/staging_dir/host*
             ${{ env.CACHE_ROOT }}/staging_dir/tool*
+
+      # ccache 补装：缓存命中时 tools/install 被跳过，若那份缓存没编过
+      # staging_dir/host/bin/ccache，rules.mk 的 TARGET_CC=ccache 会 Error 127。
+      # 缺二进制就补装，装不上就关掉 ccache，保证编译不中断。
+      - name: Setup ccache (ensure binary for cache-hit builds)
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
+        run: |
+          set -euo pipefail
+          cd "$CACHE_ROOT"
+          # rules.mk 直接读 .config 的 CONFIG_CCACHE 决定 TARGET_CC 是否走 ccache。
+          if ! grep -q '^CONFIG_CCACHE=y' .config; then
+            sed -i '/^CONFIG_CCACHE=/d; /^# CONFIG_CCACHE is not set/d' .config
+            echo 'CONFIG_CCACHE=y' >> .config
+          fi
+          if [ ! -x staging_dir/host/bin/ccache ]; then
+            echo "ccache 二进制缺失，补装 tools/ccache ..."
+            if ! make tools/ccache/install -j"$(nproc)"; then
+              echo "::warning::tools/ccache 补装失败，关闭 ccache 继续编译（避免 Error 127）"
+              sed -i 's/^CONFIG_CCACHE=y/# CONFIG_CCACHE is not set/' .config
+            fi
+          fi
+          if grep -q '^CONFIG_CCACHE=y' .config && [ -x staging_dir/host/bin/ccache ]; then
+            echo "ccache 已启用: $(staging_dir/host/bin/ccache --version | head -1)"
+          else
+            echo "ccache 已关闭（不影响编译）"
+          fi
 
       - name: Download packages
         if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
@@ -573,6 +600,11 @@ jobs:
             exit 1
           fi
           echo "固件产物: sysupgrade.bin=${BIN_COUNT}, initramfs.itb=${ITB_COUNT}"
+
+          # 前缀回退那轮 Prepare 删了 compile 戳，完整 make 会重编工具链；
+          # 这里再冻一次，让新增/更新的 host 包戳落到镜像里（缓存命中轮
+          # 因 ccache save 只存 .ccache 不会覆盖 tool 缓存，故不冲突）。
+          bash "$GITHUB_WORKSPACE/scripts/build-cache.sh" freeze "$CACHE_ROOT" || true
 
           echo "status=success" >> "$GITHUB_OUTPUT"
           echo "FILE_DATE=_$(date '+%Y%m%d%H%M')" >> "$GITHUB_ENV"

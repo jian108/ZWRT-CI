@@ -59,6 +59,7 @@ patches/                               # 额外补丁，路径与上游源码树
 scripts/build.sh                       # 本地一键编译
 scripts/prepare-config.sh              # 生成 .config + 复制补丁与 files/
 scripts/defconfig.sh                   # 唯一一次 defconfig，并校验目标/机型
+scripts/build-cache.sh                 # 缓存认账助手：build_dir 戳镜像 + 精确命中区分 + 落地自检
 scripts/cache-roll.jq                  # 缓存 rollover 族规则（clean 工作流用）
 ```
 
@@ -69,6 +70,21 @@ Actions 缓存 7 天无访问会被自动回收，`cache-keepalive.yml` 每 3 �
 最新的一条真实恢复一次以刷新访问时间；`cache-clean.yml` 每周一按同一族规则做
 rollover（每族只留最新一代），也可手动选 `all` 清空缓存、`prefix` 按前缀删、
 `runs` 清理构建历史。族规则统一在 `scripts/cache-roll.jq`。
+
+编译缓存命中后的处理由 `scripts/build-cache.sh` 负责（思路来自
+`qwe-qaq/Actions-OpenWrt-AN758X`）：
+
+- **build_dir 戳镜像**：host 包（golang/rust/python 等）的 `.built/.configured/.prepared*`
+  戳在 `build_dir/`，本不在缓存路径里，恢复后缺失会让 make 把整条依赖链重做（source
+  模式自举一次多花 20~40 分钟）。`freeze` 把这些 0 字节戳冻进
+  `staging_dir/host/.builddir-stamps`（随 `zwrt-tool-*` 缓存自动保存），`prepare` 时
+  `thaw` 还原，host 包直接跳过。
+- **精确命中区分**：只有 `zwrt-tool-<ref>-<commit>` 精确命中（缓存就是当前提交编的）
+  才保留 tools/toolchain 的 compile 戳让完整 make 跳过；前缀回退来自旧提交时删掉戳，
+  迫使重编（由 ccache 加速），避免拿旧工具链编新源码。
+- **ccache 补装**：缓存命中会跳过 `tools/install`，若那份缓存没有 `staging_dir/host/bin/ccache`，
+  `Setup ccache` 步骤会补装 `tools/ccache`，仍失败则关闭 ccache，避免 `TARGET_CC` 报
+  Error 127。另外 `prepare` 只刷新非 target 的 stamp，避免误让固件包跳过重编。
 
 ## 修改配置
 
