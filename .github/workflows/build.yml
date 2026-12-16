@@ -402,6 +402,14 @@ jobs:
           cd "$CACHE_ROOT"
           mkdir -p tmp
           echo 1 > tmp/.build
+          # 新 clone 的 tools/、toolchain/ 源码 mtime 比缓存里的 stamp 新；
+          # 完整 make 会通过 scripts/timestamp.pl 判定 stamp 过期，哪怕
+          # Build tools & toolchain 已跳过，仍会在 Compile firmware 里重编两者。
+          # 把缓存恢复出来的 stamp 刷新到当前时间，让完整 make 真正跳过。
+          find staging_dir -path '*/stamp/*' -type f -exec touch {} + 2>/dev/null || true
+          for f in staging_dir/.prepared staging_dir/host/.prereq-build; do
+            [ -f "$f" ] && touch "$f"
+          done
           echo "缓存来源: ${{ steps.cache-restore.outputs.cache-matched-key }}"
 
       - name: Update & install feeds
