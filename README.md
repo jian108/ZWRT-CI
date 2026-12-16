@@ -19,8 +19,6 @@ Target 为 `zte / zx279133`，下列 profile 与上游 `target/linux/zte/image/`
 | `zte_f7015tv3` | `zte_f7015tv3` | ZTE ZXHN F7015TV3 | sysupgrade.bin + initramfs.itb |
 | `zte_f7015uv3b` | `zte_f7015uv3b` | ZTE ZXHN F7015UV3b | sysupgrade.bin + initramfs.itb |
 | `zte_f7615uv3b` | `zte_f7615uv3b` | ZTE ZXHN F7615UV3b | sysupgrade.bin + initramfs.itb |
-| `zte_f7615mv3` | `zte_f7615mv3` | ZTE ZXHN F7615MV3（测试，仅 initramfs） | 仅 initramfs.itb |
-| `zte_f7615mv30` | `zte_f7615mv30` | ZTE ZXHN F7615MV30（WiFi 6） | sysupgrade.bin + initramfs.itb |
 | `zte_g7615` | `zte_g7615` | ZTE ZXHN G7615 | sysupgrade.bin + initramfs.itb |
 | `zte_g7615av5` | `zte_g7615av5` | ZTE ZXHN G7615AV5 | sysupgrade.bin + initramfs.itb |
 | `zte_g7615v2` | `zte_g7615v2` | ZTE ZXHN G7615V2（测试） | sysupgrade.bin + initramfs.itb |
@@ -35,7 +33,7 @@ Target 为 `zte / zx279133`，下列 profile 与上游 `target/linux/zte/image/`
 
 在 Actions 页面选择 **Build ZWRT Firmware** → **Run workflow**：
 
-- **勾选多个机型**：`Run workflow` 表单里的 `☑ ...` 勾选框可任意多选（17 个机型各一个）。只要勾了任意一个，就只编译勾中的机型，`device` 单选被忽略；一个都不勾才按 `device` 走。默认同时最多 8 个并发（每个任务使用独立 runner，公开仓库并发额度足够）。
+- **勾选多个机型**：`Run workflow` 表单里的 `☑ ...` 勾选框可任意多选（15 个机型各一个）。只要勾了任意一个，就只编译勾中的机型，`device` 单选被忽略；一个都不勾才按 `device` 走。默认同时最多 8 个并发（每个任务使用独立 runner，公开仓库并发额度足够）。
 - `device`：机型单选；`all` 表示全部（全部勾选框均未勾选时生效）
 - `upstream_ref`：上游分支，可选 `next`（默认）/ `master`（停更分支，仅用于复现旧固件）
 - `plugins`：可选插件（`none` / `common` / `all` / 空格分隔的包名）

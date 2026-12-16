@@ -19,7 +19,6 @@
 #                     （落在 host* 缓存路径里，随缓存自动保存）
 #     fingerprint <dir> 对工具链核心输入算 sha256，写入 staging_dir/toolchain-fingerprint
 #                     （随 tool* 缓存保存）；prepare 时与当前源码重算的指纹比对
-#     status <dir>    打印体积与戳统计，便于日志排查
 #
 #   工具链指纹（替代原 CACHE_EXACT 的「key 精确命中」判定）：
 #     commit 天天变，用 key 是否精确命中会导致几乎每轮都误判为「非精确」而
@@ -259,31 +258,9 @@ cmd_prepare() {
   host_self_check
 }
 
-cmd_status() {
-  cd "$OW" || die "无法进入 $OW"
-  echo "=== 缓存体积 ==="
-  for d in staging_dir/host staging_dir/hostpkg .ccache dl; do
-    [ -d "$d" ] && printf '%-40s %s\n' "$d" "$(du -sh "$d" 2>/dev/null | cut -f1)"
-  done
-  echo "=== build_dir 戳镜像 ==="
-  if [ -d "$HOST_STAMP_MIRROR" ]; then
-    echo "$(du -sh "$HOST_STAMP_MIRROR" 2>/dev/null | cut -f1) / $(find "$HOST_STAMP_MIRROR" -type f 2>/dev/null | wc -l) 个戳"
-  else
-    echo "无"
-  fi
-  echo "=== 工具链指纹 ==="
-  printf '%-40s %s\n' "$TOOLCHAIN_FP" "$(cat "$TOOLCHAIN_FP" 2>/dev/null | cut -c1-16 || echo 无)"
-  printf '%-40s %s\n' "当前源码重算" "$(cd "$OW" && compute_fingerprint | cut -c1-16)"
-  echo "=== 关键戳 ==="
-  for f in tools/stamp-compile toolchain/stamp-compile tmp/.build; do
-    printf '%-40s %s\n' "$f" "$([ -f "$f" ] && echo 存在 || echo 缺失)"
-  done
-}
-
 case "$CMD" in
   prepare)     cmd_prepare     ;;
   freeze)      cmd_freeze      ;;
   fingerprint) cmd_fingerprint ;;
-  status)      cmd_status      ;;
-  *) echo "用法: $0 {prepare|freeze|fingerprint|status} <dir>"; exit 2 ;;
+  *) echo "用法: $0 {prepare|freeze|fingerprint} <dir>"; exit 2 ;;
 esac
