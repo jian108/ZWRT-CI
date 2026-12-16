@@ -59,7 +59,7 @@ patches/                               # 额外补丁，路径与上游源码树
 scripts/build.sh                       # 本地一键编译
 scripts/prepare-config.sh              # 生成 .config + 复制补丁与 files/
 scripts/defconfig.sh                   # 唯一一次 defconfig，并校验目标/机型
-scripts/build-cache.sh                 # 缓存认账助手：build_dir 戳镜像 + 精确命中区分 + 落地自检
+scripts/build-cache.sh                 # 缓存认账助手：build_dir 戳镜像 + 工具链指纹判定 + 落地自检
 scripts/cache-roll.jq                  # 缓存 rollover 族规则（clean 工作流用）
 ```
 
@@ -79,9 +79,12 @@ rollover（每族只留最新一代），也可手动选 `all` 清空缓存、`p
   模式自举一次多花 20~40 分钟）。`freeze` 把这些 0 字节戳冻进
   `staging_dir/host/.builddir-stamps`（随 `zwrt-tool-*` 缓存自动保存），`prepare` 时
   `thaw` 还原，host 包直接跳过。
-- **精确命中区分**：只有 `zwrt-tool-<ref>-<commit>` 精确命中（缓存就是当前提交编的）
-  才保留 tools/toolchain 的 compile 戳让完整 make 跳过；前缀回退来自旧提交时删掉戳，
-  迫使重编（由 ccache 加速），避免拿旧工具链编新源码。
+- **工具链指纹判定**：工具链编好后，对核心输入（`include/version.mk` + `tools/**/Makefile`
+  + `toolchain/**/Makefile`，递归含 `gcc/final` 等三级路径）算 sha256 写入
+  `staging_dir/toolchain-fingerprint`（随 tool 缓存保存）。恢复后重算比对：
+  一致就保留 compile 戳、完整 make 完全跳过工具链（哪怕 key 是前缀回退命中）；
+  只有工具链源码真变了才删戳重编（ccache 加速），编完补存一次缓存避免重复重编。
+  比"key 精确命中"精准——commit 天天变但绝大多数提交只改 DTS/驱动/LuCI，未动工具链。
 - **ccache 补装**：缓存命中会跳过 `tools/install`，若那份缓存没有 `staging_dir/host/bin/ccache`，
   `Setup ccache` 步骤会补装 `tools/ccache`，仍失败则关闭 ccache，避免 `TARGET_CC` 报
   Error 127。另外 `prepare` 只刷新非 target 的 stamp，避免误让固件包跳过重编。

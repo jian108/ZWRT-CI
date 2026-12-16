@@ -397,16 +397,14 @@ jobs:
           path: ${{ env.CACHE_ROOT }}/dl
 
       - name: Prepare restored cache
+        id: prepare-cache
         if: ${{ steps.cache-restore.outputs.cache-matched-key != '' }}
-        env:
-          # 精确命中 = 这份缓存就是当前上游提交编的（tool-key 含 commit）。
-          # 只有精确命中才保留 tools/toolchain 的 compile 戳让 world 跳过；
-          # 前缀回退来自别的提交、源码可能已变，需删戳重编（由 ccache 加速）。
-          CACHE_EXACT: ${{ steps.cache-restore.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: |
           cd "$CACHE_ROOT"
           echo "缓存来源: ${{ steps.cache-restore.outputs.cache-matched-key }}"
-          echo "精确命中: ${CACHE_EXACT}"
+          echo "cache-hit: ${{ steps.cache-restore.outputs.cache-hit }}"
+          # compile 戳去留由工具链指纹比对决定（脚本内部），不再看 key 是否
+          # 精确命中 —— commit 天天变，但 tools/toolchain 通常没变。
           bash "$GITHUB_WORKSPACE/scripts/build-cache.sh" prepare "$CACHE_ROOT"
 
       - name: Update & install feeds
@@ -475,6 +473,10 @@ jobs:
           make tools/install -j"$(nproc)" || make tools/install -j1 V=s
           make toolchain/install -j"$(nproc)" || make toolchain/install -j1 V=s
           mkdir -p tmp && echo 1 > tmp/.build
+          # 工具链刚编好，对核心输入算指纹写 staging_dir/toolchain-fingerprint，
+          # 随下面的 Save toolchain cache 一起保存。下一轮 prepare 重算比对，
+          # 决定是否保留 compile 戳（不再依赖 key 是否精确命中）。
+          bash "$GITHUB_WORKSPACE/scripts/build-cache.sh" fingerprint "$CACHE_ROOT" || true
           # 冻结 host 包的 build_dir 戳到 staging_dir/host/.builddir-stamps，
           # 随下面的 Save toolchain cache 一起保存。下一轮缓存恢复后由
           # build-cache.sh prepare 的 thaw 还原，避免 host 包重复自举。
@@ -601,9 +603,10 @@ jobs:
           fi
           echo "固件产物: sysupgrade.bin=${BIN_COUNT}, initramfs.itb=${ITB_COUNT}"
 
-          # 前缀回退那轮 Prepare 删了 compile 戳，完整 make 会重编工具链；
-          # 这里再冻一次，让新增/更新的 host 包戳落到镜像里（缓存命中轮
-          # 因 ccache save 只存 .ccache 不会覆盖 tool 缓存，故不冲突）。
+          # 指纹不一致那轮 Prepare 删了 compile 戳，完整 make 会重编工具链；
+          # 这里刷新指纹 + 再冻一次戳，让本轮新工具链的输入指纹与 host 包戳
+          # 落到缓存里（缓存命中轮不写 tool 缓存，故不会覆盖正常产物）。
+          bash "$GITHUB_WORKSPACE/scripts/build-cache.sh" fingerprint "$CACHE_ROOT" || true
           bash "$GITHUB_WORKSPACE/scripts/build-cache.sh" freeze "$CACHE_ROOT" || true
 
           echo "status=success" >> "$GITHUB_OUTPUT"
@@ -634,6 +637,24 @@ jobs:
         with:
           key: ${{ steps.cache-key.outputs.ccache-key }}
           path: ${{ env.CACHE_ROOT }}/.ccache
+
+      # 指纹不一致那轮 Prepare 删戳、完整 make 重编了 tools/toolchain。
+      # 冷启动的 Save toolchain cache 条件不满足（toolchain 步骤被跳过），
+      # 这里补存一次，把新工具链 + 新指纹 + 新戳镜像落到当前 commit 的 key，
+      # 否则下一轮前缀回退还会判不一致、重复重编。仅在 cache_writer 写，
+      # 且 rebuilt=true 只发生在前缀回退（当前 key 不存在），无覆盖冲突。
+      - name: Save toolchain cache (after fingerprint rebuild)
+        if: >-
+          ${{ !cancelled() && matrix.cache_writer == true
+              && steps.prepare-cache.outputs.rebuilt == 'true'
+              && steps.compile.outcome == 'success' }}
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          key: ${{ steps.cache-key.outputs.tool-key }}
+          path: |
+            ${{ env.CACHE_ROOT }}/staging_dir/host*
+            ${{ env.CACHE_ROOT }}/staging_dir/tool*
 
       - name: Organize firmware
         id: organize

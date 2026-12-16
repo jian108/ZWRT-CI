@@ -12,18 +12,25 @@
 #
 #   子命令：
 #     prepare <dir>   恢复缓存后：还原 build_dir 戳 + 刷新非 target 的
-#                     stamp + 写 tmp/.build + 按精确命中区分处理
-#                     tools/toolchain 的 compile 戳 + 落地自检
+#                     stamp + 写 tmp/.build + 按「工具链指纹」决定是否
+#                     保留 tools/toolchain 的 compile 戳 + 落地自检
 #     freeze <dir>    把 build_dir/host* 的 .built/.configured/.prepared*
 #                     戳冻结到 staging_dir/host/.builddir-stamps
 #                     （落在 host* 缓存路径里，随缓存自动保存）
+#     fingerprint <dir> 对工具链核心输入算 sha256，写入 staging_dir/toolchain-fingerprint
+#                     （随 tool* 缓存保存）；prepare 时与当前源码重算的指纹比对
 #     status <dir>    打印体积与戳统计，便于日志排查
 #
-#   环境变量：
-#     CACHE_EXACT  true  = 精确命中（缓存就是当前提交编出来的），保留
-#                          tools/toolchain compile 戳让 world 跳过；
-#                  false = 前缀回退（可能是旧提交），删掉两个 compile 戳
-#                          迫使 make 重编，由 ccache 加速。
+#   工具链指纹（替代原 CACHE_EXACT 的「key 精确命中」判定）：
+#     commit 天天变，用 key 是否精确命中会导致几乎每轮都误判为「非精确」而
+#     删戳重编 —— 但绝大多数上游提交只改 DTS / 驱动 / LuCI，并未动工具链。
+#     改为工具链真正编好时对核心输入（include/version.mk + tools/**/Makefile
+#     + toolchain/**/Makefile，递归含 gcc/final 等三级 Makefile）算 sha256，
+#     存进缓存。恢复后重算比对：
+#       一致   → 即使 key 是前缀回退命中，也保留 compile 戳，world 完全跳过；
+#       不一致 → 工具链源码真变了，才删戳重编（ccache 加速）。
+#     比「去掉 commit 改固定 key」安全：后者若上游悄悄改了工具链而 key 没变
+#     就会用错工具链；指纹方案能捕获任何输入变化。
 # =============================================================
 
 set -u
@@ -32,8 +39,52 @@ CMD="${1:-}"
 OW="${2:-$PWD}"
 
 HOST_STAMP_MIRROR="staging_dir/host/.builddir-stamps"
+TOOLCHAIN_FP="staging_dir/toolchain-fingerprint"
 
 die() { echo "::error::$*"; exit 1; }
+
+# ---------------------------------------------------------------
+# 工具链指纹：对真正决定 tools/toolchain 产物的输入算确定性 sha256。
+#
+#   输入清单（相对源码根）：
+#     include/version.mk          版本/revision 来源
+#     tools/**/Makefile           所有 host 工具定义（递归，含 tools/<pkg>/src 等）
+#     toolchain/**/Makefile       所有工具链组件定义（递归，含 gcc/final、
+#                                 initial、minimal、glibc/headers 等三级 Makefile）
+#   ⚠ 必须递归：gcc 的关键 Makefile 在 toolchain/gcc/final/Makefile 等三级
+#     路径，只扫 toolchain/*/Makefile 会漏掉 gcc 变化 —— 那恰恰最需重编。
+#   不把 .config / configs / diy-part* 算进来：那只影响 target 侧编哪些包。
+#   排序后逐个汇总，保证顺序稳定、结果可复现。
+# ---------------------------------------------------------------
+fingerprint_inputs() {
+  {
+    [ -f include/version.mk ] && printf '%s\n' include/version.mk
+    find tools toolchain -type f -name Makefile 2>/dev/null
+  } | LC_ALL=C sort -u
+}
+
+compute_fingerprint() {
+  local list
+  list=$(fingerprint_inputs)
+  [ -n "$list" ] || { echo ""; return 0; }
+  {
+    while IFS= read -r f; do
+      printf '%s  ' "$f"
+      sha256sum "$f" 2>/dev/null | cut -d' ' -f1
+    done <<< "$list"
+  } | sha256sum | cut -d' ' -f1
+}
+
+cmd_fingerprint() {
+  cd "$OW" || die "无法进入 $OW"
+  local fp n
+  fp=$(compute_fingerprint)
+  [ -n "$fp" ] || { echo "::warning::未找到工具链输入文件，跳过指纹写入"; return 0; }
+  n=$(fingerprint_inputs | wc -l)
+  mkdir -p staging_dir
+  printf '%s\n' "$fp" > "$TOOLCHAIN_FP"
+  echo "工具链指纹已写入 $TOOLCHAIN_FP : ${fp:0:16}...（覆盖 $n 个 Makefile/版本文件）"
+}
 
 # ---------------------------------------------------------------
 # freeze —— 把 host 包的 build_dir 戳冻进缓存路径
@@ -171,18 +222,27 @@ cmd_prepare() {
   #   它们不是文件而是 make 变量，指向
   #     staging_dir/host/stamp/.tools_compile_*
   #     staging_dir/toolchain-*/stamp/.toolchain_compile
-  #   只有「精确命中」才等于这份缓存是当前提交编出来的，tools/toolchain
-  #   一定完整，保留戳让 world 跳过；前缀回退可能来自别的提交、源码已变，
-  #   删戳迫使 make 重编这两步（ccache 会加速，代价可控）。
-  if [ "${CACHE_EXACT:-false}" = "true" ]; then
-    echo "精确命中：保留 tools / toolchain 的 compile 戳，world 会跳过这两步"
+  #   去留改由「工具链指纹」决定，而非 key 是否精确命中：
+  #     current = 当前源码算出的指纹；cached = 缓存里那份（工具链编完时写入）
+  #   一致（含前缀回退命中）→ 工具链没变 → 保留戳，world 完全跳过；
+  #   不一致或缓存无指纹（旧版缓存）→ 工具链源码变了 → 删戳重编（ccache 加速）。
+  local cached_fp current_fp
+  cached_fp=$(cat "$TOOLCHAIN_FP" 2>/dev/null | tr -d '[:space:]')
+  current_fp=$(compute_fingerprint)
+  if [ -n "$current_fp" ] && [ "$cached_fp" = "$current_fp" ]; then
+    echo "工具链指纹一致 ${current_fp:0:16}...：保留 compile 戳，world 跳过工具链"
   else
+    local cached_show="${cached_fp:-无}" current_show="${current_fp:-无}"
+    echo "工具链指纹不一致（缓存=${cached_show:0:16} / 当前=${current_show:0:16}）：删戳重编"
     rm -f staging_dir/host/stamp/.tools_compile* 2>/dev/null || true
     for d in staging_dir/toolchain-*/stamp; do
       [ -d "$d" ] || continue
       rm -f "$d"/.toolchain_compile 2>/dev/null || true
     done
-    echo "非精确命中：清掉 tools / toolchain 的 compile 戳，本轮重编（ccache 加速）"
+    echo "已清掉 tools / toolchain 的 compile 戳，本轮重编（ccache 加速）"
+    # 通知工作流本轮重编了工具链：编译成功后需补存一次 tool 缓存，
+    # 否则新指纹/戳落不了盘，下一轮还会判定不一致、重复重编。
+    [ -n "${GITHUB_OUTPUT:-}" ] && echo "rebuilt=true" >> "$GITHUB_OUTPUT"
   fi
 
   # 构建环境已初始化：没有它 make 会重走 prereq / prepare 阶段。
@@ -211,6 +271,9 @@ cmd_status() {
   else
     echo "无"
   fi
+  echo "=== 工具链指纹 ==="
+  printf '%-40s %s\n' "$TOOLCHAIN_FP" "$(cat "$TOOLCHAIN_FP" 2>/dev/null | cut -c1-16 || echo 无)"
+  printf '%-40s %s\n' "当前源码重算" "$(cd "$OW" && compute_fingerprint | cut -c1-16)"
   echo "=== 关键戳 ==="
   for f in tools/stamp-compile toolchain/stamp-compile tmp/.build; do
     printf '%-40s %s\n' "$f" "$([ -f "$f" ] && echo 存在 || echo 缺失)"
@@ -218,8 +281,9 @@ cmd_status() {
 }
 
 case "$CMD" in
-  prepare) cmd_prepare ;;
-  freeze)  cmd_freeze  ;;
-  status)  cmd_status  ;;
-  *) echo "用法: $0 {prepare|freeze|status} <dir>"; exit 2 ;;
+  prepare)     cmd_prepare     ;;
+  freeze)      cmd_freeze      ;;
+  fingerprint) cmd_fingerprint ;;
+  status)      cmd_status      ;;
+  *) echo "用法: $0 {prepare|freeze|fingerprint|status} <dir>"; exit 2 ;;
 esac
