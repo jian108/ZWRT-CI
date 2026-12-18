@@ -327,8 +327,8 @@ jobs:
           git -C "$FEED" checkout --detach FETCH_HEAD
           test "$(git -C "$FEED" rev-parse HEAD)" = "$HONK_FEED_SHA"
           cd "$CACHE_ROOT"
-          grep -q '^src-link daeuniverse ' feeds.conf.default || \\
-            printf 'src-link daeuniverse %s\\n' "$FEED" >> feeds.conf.default
+          grep -q '^src-link daeuniverse ' feeds.conf.default || \
+            printf 'src-link daeuniverse %s\n' "$FEED" >> feeds.conf.default
           echo "Pinned daeuniverse feed: $HONK_FEED_SHA"
 
       - name: Compute cache keys
@@ -419,11 +419,12 @@ jobs:
           SRC="$GITHUB_WORKSPACE/daeuniverse-openwrt-packages/honk/src"
           mkdir -p "$(dirname "$SRC")"
           rm -rf "$SRC"
-          git -C "$(dirname "$SRC")" init -q
-          git -C "$(dirname "$SRC")" remote add origin https://github.com/jian108/honk-inbound.git
-          git -C "$(dirname "$SRC")" fetch --depth 1 origin "$HONK_SOURCE_SHA"
-          git -C "$(dirname "$SRC")" checkout --detach FETCH_HEAD
-          test "$(git -C "$(dirname "$SRC")" rev-parse HEAD)" = "$HONK_SOURCE_SHA"
+          mkdir -p "$SRC"
+          git -C "$SRC" init -q
+          git -C "$SRC" remote add origin https://github.com/jian108/honk-inbound.git
+          git -C "$SRC" fetch --depth 1 origin "$HONK_SOURCE_SHA"
+          git -C "$SRC" checkout --detach FETCH_HEAD
+          test "$(git -C "$SRC" rev-parse HEAD)" = "$HONK_SOURCE_SHA"
           test -f "$SRC/Cargo.lock"
           test -f "$SRC/crates/honk-ebpf/rust-toolchain.toml"
           test -x "$SRC/ci/fetch-doona.sh"
@@ -561,11 +562,12 @@ jobs:
           set -euo pipefail
           source "$GITHUB_WORKSPACE/daeuniverse-openwrt-packages/honk/src/.github/ci/pins.env"
           mkdir -p "$HOME/.cargo/bin"
-          curl -fsSL --retry 3 --retry-all-errors \\
-            -o "$RUNNER_TEMP/bpf-linker.tar.zst" \\
+          curl -fsSL --retry 3 --retry-all-errors \
+            -o "$RUNNER_TEMP/bpf-linker.tar.zst" \
             "https://github.com/aya-rs/bpf-linker/releases/download/v$BPF_LINKER_VERSION/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
           echo "$BPF_LINKER_SHA256  $RUNNER_TEMP/bpf-linker.tar.zst" | sha256sum -c -
           zstd -dc "$RUNNER_TEMP/bpf-linker.tar.zst" | tar -xf - -C "$HOME/.cargo/bin"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/bpf-linker" --version
 
       - name: Download packages
@@ -620,7 +622,7 @@ jobs:
           VMLINUX="$(dirname "$KCFG")/vmlinux"
           [ -s "$VMLINUX" ] || VMLINUX="$(find build_dir/target-* -type f -path '*/linux-*/vmlinux' -print -quit 2>/dev/null)"
           [ -s "$VMLINUX" ] || { echo "::error::找不到已编译的 vmlinux"; exit 1; }
-          readelf -S "$VMLINUX" | grep -q '\\.BTF' || { echo "::error::vmlinux 没有 .BTF section"; exit 1; }
+          readelf -S "$VMLINUX" | grep -q '\.BTF' || { echo "::error::vmlinux 没有 .BTF section"; exit 1; }
           echo "内核 BTF 与 Honk 所需 BPF/TC/NFQUEUE 选项校验通过"
           echo "先单独编译 Honk + LuCI，版本 ${HONK_GIT_TAG}"
           if ! make package/feeds/daeuniverse/luci-app-honk/compile -j"$JOBS" HONK_VERSION="$HONK_VERSION" HONK_GIT_TAG="$HONK_GIT_TAG" 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/honk-preflight.log"; then
@@ -692,7 +694,7 @@ jobs:
 
           if [ "$BUILD_OK" -ne 1 ]; then
             echo "::group::失败定位"
-            grep -nE '(^|[[:space:]])(ERROR:|error:|\\*\\*\\* .*Error [0-9]+)|unable to select|no such package|Image too big' \
+            grep -nE '(^|[[:space:]])(ERROR:|error:|\*\*\* .*Error [0-9]+)|unable to select|no such package|Image too big' \
               "$LOGDIR/build.log" | tail -60 || true
             tail -80 "$LOGDIR/build.log" || true
             echo "::endgroup::"
@@ -712,7 +714,7 @@ jobs:
             echo "G7615 RAM 启动镜像存在；sysupgrade.bin 不作为本次交付物"
           elif [ "$ITB_COUNT" -lt 1 ] && [ "$BIN_COUNT" -lt 1 ]; then
             echo "::group::失败定位"
-            grep -nE '(^|[[:space:]])(ERROR:|error:|\\*\\*\\* .*Error [0-9]+)|unable to select|no such package|Image too big' \
+            grep -nE '(^|[[:space:]])(ERROR:|error:|\*\*\* .*Error [0-9]+)|unable to select|no such package|Image too big' \
               "$LOGDIR/build.log" | tail -40 || true
             tail -40 "$LOGDIR/build.log" || true
             echo "::endgroup::"
@@ -785,7 +787,7 @@ jobs:
             # do not publish that image for OEM U-Boot / stock partition layouts.
             rm -f -- *sysupgrade*.bin
             ITB=$(find . -maxdepth 1 -type f -name '*initramfs*.itb' -print)
-            [ "$(printf '%s\\n' "$ITB" | sed '/^$/d' | wc -l)" -eq 1 ] || {
+            [ "$(printf '%s\n' "$ITB" | sed '/^$/d' | wc -l)" -eq 1 ] || {
               echo "::error::G7615 initramfs artifact count is not exactly one"; exit 1; }
             DUMPIMAGE="$CACHE_ROOT/staging_dir/host/bin/dumpimage"
             if [ -x "$DUMPIMAGE" ]; then
