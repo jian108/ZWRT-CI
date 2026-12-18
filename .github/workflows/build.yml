@@ -8,6 +8,10 @@ env:
   BUILD_ROOT: /workdir
   CACHE_ROOT: /workdir/openwrt
   REPO_URL: https://github.com/fxfall/ZWRT.git
+  HONK_FEED_SHA: 2feceaca37f9f54754a95a574a86220f508854ac
+  HONK_SOURCE_SHA: b03071fedcb8f4f2e02ca83cbb20dd908f84a0b1
+  HONK_VERSION: 0.2.2
+  HONK_GIT_TAG: v0.2.2
   UPSTREAM_REF_INPUT: ${{ inputs.upstream_ref || '' }}
   TZ: Asia/Shanghai
   IGNORE_CACHE: ${{ inputs.ignore_cache || 'false' }}
@@ -288,6 +292,7 @@ jobs:
             bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk \
             gettext gcc-multilib g++-multilib lib32gcc-s1 libc6-dev-i386 libelf-dev \
             libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev \
+            libbpf-dev libclang-dev \
             libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm \
             lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full patch perl pkgconf python3 \
             python3-pip python3-ply python3-docutils python3-pyelftools python3-setuptools \
@@ -308,6 +313,23 @@ jobs:
           cd openwrt
           mkdir -p .ccache staging_dir dl
           echo "上游提交: $(git rev-parse --short HEAD)"
+
+      - name: Pin daeuniverse OpenWrt package feed
+        if: ${{ matrix.profile == 'zte_g7615' }}
+        run: |
+          set -euo pipefail
+          FEED="$GITHUB_WORKSPACE/daeuniverse-openwrt-packages"
+          rm -rf "$FEED"
+          mkdir -p "$FEED"
+          git -C "$FEED" init -q
+          git -C "$FEED" remote add origin https://github.com/daeuniverse/openwrt-packages.git
+          git -C "$FEED" fetch --depth 1 origin "$HONK_FEED_SHA"
+          git -C "$FEED" checkout --detach FETCH_HEAD
+          test "$(git -C "$FEED" rev-parse HEAD)" = "$HONK_FEED_SHA"
+          cd "$CACHE_ROOT"
+          grep -q '^src-link daeuniverse ' feeds.conf.default || \\
+            printf 'src-link daeuniverse %s\\n' "$FEED" >> feeds.conf.default
+          echo "Pinned daeuniverse feed: $HONK_FEED_SHA"
 
       - name: Compute cache keys
         id: cache-key
@@ -379,14 +401,33 @@ jobs:
 
       - name: Update & install feeds
         run: |
+          set -euo pipefail
           cd "$CACHE_ROOT"
           ok=0
           for i in 1 2 3; do
-            echo "===== feeds update/install 第 $i 次 ====="
-            if ./scripts/feeds update -a && ./scripts/feeds install -a; then ok=1; break; fi
+            echo "===== feeds update 第 $i 次 ====="
+            if ./scripts/feeds update -a; then ok=1; break; fi
             sleep 5
           done
           [ "$ok" -eq 1 ] || { echo "::error::feeds 更新失败"; exit 1; }
+          ./scripts/feeds install -a
+
+      - name: Fetch pinned Honk fork source
+        if: ${{ matrix.profile == 'zte_g7615' }}
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/daeuniverse-openwrt-packages/honk/src"
+          mkdir -p "$(dirname "$SRC")"
+          rm -rf "$SRC"
+          git -C "$(dirname "$SRC")" init -q
+          git -C "$(dirname "$SRC")" remote add origin https://github.com/jian108/honk-inbound.git
+          git -C "$(dirname "$SRC")" fetch --depth 1 origin "$HONK_SOURCE_SHA"
+          git -C "$(dirname "$SRC")" checkout --detach FETCH_HEAD
+          test "$(git -C "$(dirname "$SRC")" rev-parse HEAD)" = "$HONK_SOURCE_SHA"
+          test -f "$SRC/Cargo.lock"
+          test -f "$SRC/crates/honk-ebpf/rust-toolchain.toml"
+          test -x "$SRC/ci/fetch-doona.sh"
+          echo "Honk source pinned: $HONK_SOURCE_SHA ($HONK_GIT_TAG)"
 
       - name: Pull optional plugins (diy-part1.sh)
         env:
@@ -489,14 +530,56 @@ jobs:
             echo "ccache 已关闭（不影响编译）"
           fi
 
+      - name: Install Honk Rust toolchains
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' && matrix.profile == 'zte_g7615' }}
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.100
+          target: aarch64-unknown-linux-musl
+
+      - name: Install Honk eBPF nightly toolchain
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' && matrix.profile == 'zte_g7615' }}
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: nightly-2026-10-20
+          components: rust-src,llvm-tools
+
+      - name: Restore Honk Cargo registry cache
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' && matrix.profile == 'zte_g7615' }}
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: honk-cargo-${{ runner.os }}-${{ env.HONK_SOURCE_SHA }}
+          restore-keys: |
+            honk-cargo-${{ runner.os }}-
+
+      - name: Install pinned Honk bpf-linker
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' && matrix.profile == 'zte_g7615' }}
+        run: |
+          set -euo pipefail
+          source "$GITHUB_WORKSPACE/daeuniverse-openwrt-packages/honk/src/.github/ci/pins.env"
+          mkdir -p "$HOME/.cargo/bin"
+          curl -fsSL --retry 3 --retry-all-errors \\
+            -o "$RUNNER_TEMP/bpf-linker.tar.zst" \\
+            "https://github.com/aya-rs/bpf-linker/releases/download/v$BPF_LINKER_VERSION/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+          echo "$BPF_LINKER_SHA256  $RUNNER_TEMP/bpf-linker.tar.zst" | sha256sum -c -
+          zstd -dc "$RUNNER_TEMP/bpf-linker.tar.zst" | tar -xf - -C "$HOME/.cargo/bin"
+          "$HOME/.cargo/bin/bpf-linker" --version
+
       - name: Download packages
         if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
         run: |
+          set -euo pipefail
           cd "$CACHE_ROOT"
+          ok=0
           for i in 1 2 3; do
-            make download -j16 && break
+            echo "===== packages download 第 $i 次 ====="
+            if make download -j16; then ok=1; break; fi
             sleep 5
           done
+          [ "$ok" -eq 1 ] || { echo "::error::软件包下载连续失败"; exit 1; }
           find dl -size -1024c -type f -delete 2>/dev/null || true
           echo "dl 文件数: $(ls -1 dl 2>/dev/null | wc -l)"
 
@@ -507,6 +590,51 @@ jobs:
         with:
           key: ${{ steps.cache-key.outputs.dl-key }}
           path: ${{ env.CACHE_ROOT }}/dl
+
+      - name: Preflight Honk, BTF and required kernel modules
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' && matrix.profile == 'zte_g7615' }}
+        env:
+          HONK_VERSION: ${{ env.HONK_VERSION }}
+          HONK_GIT_TAG: ${{ env.HONK_GIT_TAG }}
+        run: |
+          set -euo pipefail
+          cd "$CACHE_ROOT"
+          mkdir -p "$GITHUB_WORKSPACE/build-logs"
+          for symbol in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_vmlinux-btf-builtin; do
+            grep -q "^${symbol}=y$" .config || { echo "::error::缺少 ${symbol}=y"; exit 1; }
+          done
+          JOBS=$(awk -v p="$(nproc)" '/^MemAvailable:/{m=int($2/2097152)+1} END{print m<p?m:p}' /proc/meminfo)
+          JOBS=$(( JOBS < 1 ? 1 : JOBS ))
+          echo "先编译内核与 BTF（${JOBS} 线程），失败立即停止，不进入完整固件编译"
+          if ! make target/linux/compile -j"$JOBS" 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/kernel-preflight.log"; then
+            make target/linux/compile -j1 V=s 2>&1 | tee -a "$GITHUB_WORKSPACE/build-logs/kernel-preflight.log"
+          fi
+          KCFG="$(find build_dir/target-* -type f -path '*/linux-*/.config' -print -quit 2>/dev/null)"
+          [ -n "$KCFG" ] || { echo "::error::找不到目标内核 .config"; exit 1; }
+          for symbol in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_CGROUP_BPF CONFIG_NET_SCHED CONFIG_NET_CLS_ACT CONFIG_NET_XGRESS CONFIG_NET_NS CONFIG_DEBUG_INFO_BTF; do
+            grep -q "^${symbol}=y$" "$KCFG" || { echo "::error::内核缺少 ${symbol}=y"; exit 1; }
+          done
+          for symbol in CONFIG_VETH CONFIG_NETFILTER_NETLINK_QUEUE CONFIG_NFT_QUEUE CONFIG_NF_TABLES CONFIG_NFT_CT; do
+            grep -Eq "^${symbol}=(y|m)$" "$KCFG" || { echo "::error::内核缺少 ${symbol}=y/m"; exit 1; }
+          done
+          VMLINUX="$(dirname "$KCFG")/vmlinux"
+          [ -s "$VMLINUX" ] || VMLINUX="$(find build_dir/target-* -type f -path '*/linux-*/vmlinux' -print -quit 2>/dev/null)"
+          [ -s "$VMLINUX" ] || { echo "::error::找不到已编译的 vmlinux"; exit 1; }
+          readelf -S "$VMLINUX" | grep -q '\\.BTF' || { echo "::error::vmlinux 没有 .BTF section"; exit 1; }
+          echo "内核 BTF 与 Honk 所需 BPF/TC/NFQUEUE 选项校验通过"
+          echo "先单独编译 Honk + LuCI，版本 ${HONK_GIT_TAG}"
+          if ! make package/feeds/daeuniverse/luci-app-honk/compile -j"$JOBS" HONK_VERSION="$HONK_VERSION" HONK_GIT_TAG="$HONK_GIT_TAG" 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/honk-preflight.log"; then
+            make package/feeds/daeuniverse/luci-app-honk/compile -j1 V=s HONK_VERSION="$HONK_VERSION" HONK_GIT_TAG="$HONK_GIT_TAG" 2>&1 | tee -a "$GITHUB_WORKSPACE/build-logs/honk-preflight.log"
+          fi
+          HONK_BIN="$(find build_dir/target-* -type f -path "*/honk-${HONK_VERSION}/honk-core" -print -quit 2>/dev/null)"
+          [ -s "$HONK_BIN" ] || { echo "::error::Honk binary not produced"; exit 1; }
+          readelf -h "$HONK_BIN" | grep -q 'Machine:.*AArch64' || { echo "::error::Honk binary is not AArch64"; exit 1; }
+          grep -aqF "$HONK_GIT_TAG" "$HONK_BIN" || { echo "::error::Honk binary version tag mismatch"; exit 1; }
+          grep -aqF 'index.html' "$HONK_BIN" || { echo "::error::Doona UI is not embedded in Honk"; exit 1; }
+          find bin/packages -type f -name "honk_${HONK_VERSION}-*.apk" | grep -q . || { echo "::error::Honk APK package missing"; exit 1; }
+          find bin/packages -type f -name 'luci-app-honk_*.apk' | grep -q . || { echo "::error::luci-app-honk APK package missing"; exit 1; }
+          find bin/packages -type f -name 'vmlinux-btf-builtin_*.apk' | grep -q . || { echo "::error::vmlinux-btf-builtin APK package missing"; exit 1; }
+          echo "Honk AArch64 + embedded Doona + LuCI + BTF package preflight passed"
 
       - name: Show ccache stats (before compile)
         if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
@@ -519,11 +647,11 @@ jobs:
         id: compile
         if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
         run: |
-          set -o pipefail
+          set -euo pipefail
           cd "$CACHE_ROOT"
           JOBS=$(awk -v p="$(nproc)" '/^MemAvailable:/{m=int($2/2097152)+1} END{print m<p?m:p}' /proc/meminfo)
           JOBS=$(( JOBS < 1 ? 1 : JOBS ))
-          echo "开始编译 (${JOBS} 线程)，机型: ${{ matrix.profile }}"
+          echo "开始完整固件编译 (${JOBS} 线程)，机型: ${{ matrix.profile }}"
 
           LOGDIR="$GITHUB_WORKSPACE/build-logs"
           mkdir -p "$LOGDIR"; : > "$LOGDIR/build.log"
@@ -536,46 +664,64 @@ jobs:
             return "$rc"
           }
 
+          BUILD_OK=0
           if try_build "j${JOBS}" -j"${JOBS}"; then
-            echo "多线程编译成功"
+            BUILD_OK=1
+            echo "多线程完整编译成功"
           else
             FAILED_SUB=$(grep -oE 'ERROR: [^ ]+ failed to build' "$LOGDIR/build.log" \
               | tail -1 | sed 's/^ERROR: //; s/ failed to build$//' || true)
             case "$FAILED_SUB" in
-              target/linux) VERBOSE_TARGET="target/linux/install" ;;
+              target/linux) VERBOSE_TARGET="target/linux/compile" ;;
               package/*)    VERBOSE_TARGET="$FAILED_SUB/compile" ;;
               *)            VERBOSE_TARGET="" ;;
             esac
             if [ -n "$VERBOSE_TARGET" ]; then
-              make -j1 V=s "$VERBOSE_TARGET" >> "$LOGDIR/build.log" 2>&1 || true
-              tail -60 "$LOGDIR/build.log"
-            elif ! try_build "j1" -j1; then
-              try_build "verbose" -j1 V=s
+              echo "定位失败包: $VERBOSE_TARGET"
+              if ! make -j1 V=s "$VERBOSE_TARGET" >> "$LOGDIR/build.log" 2>&1; then
+                tail -100 "$LOGDIR/build.log" || true
+                echo "::error::失败组件单独编译仍失败，停止完整重试以免浪费时间"
+                exit 1
+              fi
+            fi
+            if try_build "j1-retry" -j1 V=s; then
+              BUILD_OK=1
+              echo "单线程完整编译重试成功"
             fi
           fi
 
-          # 必须真正产出可刷写固件；仅有 buildinfo / packages 不算成功。
-          FIRMWARE_DIR=bin/targets/zte/zx279133
-          ITB_COUNT=$(find "$FIRMWARE_DIR" -maxdepth 1 -type f \
-            -name '*initramfs*.itb' 2>/dev/null | wc -l)
-          BIN_COUNT=$(find "$FIRMWARE_DIR" -maxdepth 1 -type f \
-            -name '*sysupgrade*.bin' 2>/dev/null | wc -l)
-          if [ "$ITB_COUNT" -lt 1 ] && [ "$BIN_COUNT" -lt 1 ]; then
+          if [ "$BUILD_OK" -ne 1 ]; then
             echo "::group::失败定位"
-            grep -nE '(^|[[:space:]])(ERROR:|error:|\*\*\* .*Error [0-9]+)|unable to select|no such package|Image too big' \
+            grep -nE '(^|[[:space:]])(ERROR:|error:|\\*\\*\\* .*Error [0-9]+)|unable to select|no such package|Image too big' \
+              "$LOGDIR/build.log" | tail -60 || true
+            tail -80 "$LOGDIR/build.log" || true
+            echo "::endgroup::"
+            cp -f "$LOGDIR/build.log" "$LOGDIR/failure.log" || true
+            echo "::error::完整固件 make 未成功，不能仅凭残留镜像判定成功"
+            exit 1
+          fi
+
+          FIRMWARE_DIR=bin/targets/zte/zx279133
+          ITB_COUNT=$(find "$FIRMWARE_DIR" -maxdepth 1 -type f -name '*initramfs*.itb' 2>/dev/null | wc -l)
+          BIN_COUNT=$(find "$FIRMWARE_DIR" -maxdepth 1 -type f -name '*sysupgrade*.bin' 2>/dev/null | wc -l)
+          if [ "${{ matrix.profile }}" = "zte_g7615" ]; then
+            if [ "$ITB_COUNT" -ne 1 ]; then
+              echo "::error::G7615 必须且只能生成 1 个 initramfs.itb，实际 $ITB_COUNT"
+              exit 1
+            fi
+            echo "G7615 RAM 启动镜像存在；sysupgrade.bin 不作为本次交付物"
+          elif [ "$ITB_COUNT" -lt 1 ] && [ "$BIN_COUNT" -lt 1 ]; then
+            echo "::group::失败定位"
+            grep -nE '(^|[[:space:]])(ERROR:|error:|\\*\\*\\* .*Error [0-9]+)|unable to select|no such package|Image too big' \
               "$LOGDIR/build.log" | tail -40 || true
-            echo "---- 末尾 40 行 ----"
             tail -40 "$LOGDIR/build.log" || true
             echo "::endgroup::"
             cp -f "$LOGDIR/build.log" "$LOGDIR/failure.log" || true
-            echo "::error::编译失败：未找到 sysupgrade.bin / initramfs.itb 固件产物，详见 build-logs artifact"
+            echo "::error::编译成功但未找到固件产物"
             exit 1
           fi
-          echo "固件产物: sysupgrade.bin=${BIN_COUNT}, initramfs.itb=${ITB_COUNT}"
+          echo "固件产物: sysupgrade.bin=$BIN_COUNT, initramfs.itb=$ITB_COUNT"
 
-          # 指纹不一致那轮 Prepare 删了 compile 戳，完整 make 会重编工具链；
-          # 这里刷新指纹 + 再冻一次戳，让本轮新工具链的输入指纹与 host 包戳
-          # 落到缓存里（缓存命中轮不写 tool 缓存，故不会覆盖正常产物）。
           bash "$GITHUB_WORKSPACE/scripts/build-cache.sh" fingerprint "$CACHE_ROOT" || true
           bash "$GITHUB_WORKSPACE/scripts/build-cache.sh" freeze "$CACHE_ROOT" || true
 
@@ -630,8 +776,28 @@ jobs:
         id: organize
         if: ${{ steps.compile.outputs.status == 'success' }}
         run: |
+          set -euo pipefail
           cd "$CACHE_ROOT/bin/targets/zte/zx279133"
           rm -rf packages
+          if [ "${{ matrix.profile }}" = "zte_g7615" ]; then
+            # G7615 V1 currently ships only a RAM-boot test image from this CI.
+            # The upstream tree also has a Syzygy dual-UBI sysupgrade recipe;
+            # do not publish that image for OEM U-Boot / stock partition layouts.
+            rm -f -- *sysupgrade*.bin
+            ITB=$(find . -maxdepth 1 -type f -name '*initramfs*.itb' -print)
+            [ "$(printf '%s\\n' "$ITB" | sed '/^$/d' | wc -l)" -eq 1 ] || {
+              echo "::error::G7615 initramfs artifact count is not exactly one"; exit 1; }
+            DUMPIMAGE="$CACHE_ROOT/staging_dir/host/bin/dumpimage"
+            if [ -x "$DUMPIMAGE" ]; then
+              "$DUMPIMAGE" -l "$ITB" | tee "$GITHUB_WORKSPACE/build-logs/g7615-fit-inspection.txt"
+              grep -q 'conf@132SG' "$GITHUB_WORKSPACE/build-logs/g7615-fit-inspection.txt" || {
+                echo "::error::G7615 FIT lacks required conf@132SG configuration"; exit 1; }
+            else
+              strings "$ITB" | grep -q 'conf@132SG' || {
+                echo "::error::G7615 FIT lacks required conf@132SG configuration"; exit 1; }
+            fi
+            echo "::notice::G7615 artifact is RAM-boot initramfs only; sysupgrade omitted"
+          fi
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -691,6 +857,13 @@ jobs:
             echo "| 分支 | \`${UPSTREAM_REF}\` |"
             echo "| 提交 | \`${{ steps.cache-key.outputs.commit }}\` |"
             echo "| 编译时间 | ${FW_TS:-$(date '+%Y-%m-%d %H:%M:%S')} (Asia/Shanghai) |"
+            if [ "${{ matrix.profile }}" = "zte_g7615" ]; then
+              echo "| Honk | ${HONK_GIT_TAG} (${HONK_SOURCE_SHA:0:7}) |"
+              echo "| Doona | 内嵌（由 Honk native-ui 提供） |"
+              echo "| BTF | 内核内置 BTF，已做 .BTF section 检查 |"
+              echo ""
+              echo "> G7615 本次只发布 RAM 启动 initramfs.itb；不包含 sysupgrade.bin，不可当作持久化刷机包。"
+            fi
             echo ""
             echo "### 固件文件校验"
             echo '```'
