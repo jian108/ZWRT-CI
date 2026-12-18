@@ -16,7 +16,7 @@ env:
   TZ: Asia/Shanghai
   IGNORE_CACHE: ${{ inputs.ignore_cache || 'false' }}
   UPLOAD_RELEASE: ${{ inputs.upload_release || 'true' }}
-  PRUNE_RELEASE: ${{ inputs.prune_release || 'true' }}
+  PRUNE_RELEASE: ${{ inputs.prune_release || 'false' }}
   ENABLE_FWUPDATE: ${{ inputs.fwupdate || 'false' }}
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -167,7 +167,7 @@ on:
       prune_release:
         description: "上传前清理 Release 中的旧固件（保留本次产物）"
         required: false
-        default: "true"
+        default: "false"
         type: choice
         options:
           - "true"
