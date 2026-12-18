@@ -27,4 +27,12 @@ if [ -n "$EXPECT_PROFILE" ]; then
     echo "::error::机型不匹配：期望 $EXPECT_PROFILE，实际 $SELECTED"; exit 1; }
 fi
 
+if [ "$EXPECT_PROFILE" = "zte_g7615" ]; then
+  for symbol in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_vmlinux-btf-builtin; do
+    grep -q "^${symbol}=y$" .config || {
+      echo "::error::G7615 Honk 配置缺失: ${symbol}=y（检查 daeuniverse feed / profile config）"; exit 1; }
+  done
+  echo "G7615 Honk/BTF 配置校验通过"
+fi
+
 echo "配置校验通过: $SELECTED"
