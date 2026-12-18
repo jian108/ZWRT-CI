@@ -464,12 +464,15 @@ jobs:
         if: >-
           ${{ env.IGNORE_CACHE == 'true' || steps.cache-restore.outputs.cache-matched-key == '' }}
         run: |
+          set -euo pipefail
           cd "$CACHE_ROOT"
+          ok=0
           for i in 1 2 3; do
             echo "===== tools/toolchain 下载 第 $i 次 ====="
-            make tools/download toolchain/download -j16 && break
+            if make tools/download toolchain/download -j16; then ok=1; break; fi
             sleep 5
           done
+          [ "$ok" -eq 1 ] || { echo "::error::工具链源码下载连续失败"; exit 1; }
           find dl -size -1024c -type f -delete 2>/dev/null || true
           for pat in 'musl-*.tar.*' 'gcc-*' 'binutils-*'; do
             ls dl/$pat >/dev/null 2>&1 || { echo "::error::工具链源码缺失 $pat"; exit 1; }
