@@ -28,7 +28,7 @@ if [ -n "$EXPECT_PROFILE" ]; then
 fi
 
 if [ "$EXPECT_PROFILE" = "zte_g7615" ]; then
-  for symbol in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_vmlinux-btf-builtin; do
+  for symbol in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_DWARVES CONFIG_KERNEL_CGROUPS CONFIG_KERNEL_CGROUP_BPF CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_vmlinux-btf-builtin; do
     grep -q "^${symbol}=y$" .config || {
       echo "::error::G7615 Honk 配置缺失: ${symbol}=y（检查 daeuniverse feed / profile config）"; exit 1; }
   done
