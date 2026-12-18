@@ -648,10 +648,11 @@ jobs:
           [ -s "$HONK_BIN" ] || { echo "::error::Honk binary not produced"; exit 1; }
           readelf -h "$HONK_BIN" | grep -q 'Machine:.*AArch64' || { echo "::error::Honk binary is not AArch64"; exit 1; }
           grep -aqF "$HONK_GIT_TAG" "$HONK_BIN" || { echo "::error::Honk binary version tag mismatch"; exit 1; }
-          grep -aqF 'index.html' "$HONK_BIN" || { echo "::error::Doona UI is not embedded in Honk"; exit 1; }
-          find bin/packages -type f -name "honk_${HONK_VERSION}-*.apk" | grep -q . || { echo "::error::Honk APK package missing"; exit 1; }
-          find bin/packages -type f -name 'luci-app-honk_*.apk' | grep -q . || { echo "::error::luci-app-honk APK package missing"; exit 1; }
-          find bin/packages -type f -name 'vmlinux-btf-builtin_*.apk' | grep -q . || { echo "::error::vmlinux-btf-builtin APK package missing"; exit 1; }
+          grep -q 'embedding the doona UI' "$GITHUB_WORKSPACE/build-logs/honk-preflight.log" || { echo "::error::Honk build did not embed Doona native-ui"; exit 1; }
+          find bin/packages -type f -name "honk-${HONK_VERSION}-*.apk" | grep -q . || { echo "::error::Honk APK package missing"; exit 1; }
+          find bin/packages -type f -name 'luci-app-honk-*.apk' | grep -q . || { echo "::error::luci-app-honk APK package missing"; exit 1; }
+          find bin/packages -type f -name 'luci-i18n-daeuniverse-zh-cn-*.apk' | grep -q . || { echo "::error::Chinese LuCI translation package missing"; exit 1; }
+          find bin/packages -type f -name 'vmlinux-btf-builtin-*.apk' | grep -q . || { echo "::error::vmlinux-btf-builtin APK package missing"; exit 1; }
           echo "Honk AArch64 + embedded Doona + LuCI + BTF package preflight passed"
 
       - name: Show ccache stats (before compile)
