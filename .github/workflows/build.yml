@@ -10,8 +10,8 @@ env:
   REPO_URL: https://github.com/fxfall/ZWRT.git
   HONK_FEED_SHA: 2feceaca37f9f54754a95a574a86220f508854ac
   HONK_SOURCE_SHA: b03071fedcb8f4f2e02ca83cbb20dd908f84a0b1
-  HONK_VERSION: 0.2.2
-  HONK_GIT_TAG: v0.2.2
+  HONK_VERSION: 0.1.0_beta7
+  HONK_GIT_TAG: v0.1.0-beta.7
   UPSTREAM_REF_INPUT: ${{ inputs.upstream_ref || '' }}
   TZ: Asia/Shanghai
   IGNORE_CACHE: ${{ inputs.ignore_cache || 'false' }}
