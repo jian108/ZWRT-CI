@@ -641,7 +641,10 @@ jobs:
           # is built as kernel/bpf/inode.o under CONFIG_BPF_SYSCALL.
           grep -F 'obj-$(CONFIG_BPF_SYSCALL)' "$KERNEL_DIR/kernel/bpf/Makefile" | grep -q 'inode.o' || {
             echo "::error::当前内核源码未将 bpffs inode.o 绑定到 CONFIG_BPF_SYSCALL"; exit 1; }
-          for symbol in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_CGROUPS CONFIG_CGROUP2_FS CONFIG_CGROUP_BPF CONFIG_NET_SCHED CONFIG_NET_CLS_ACT CONFIG_NET_XGRESS CONFIG_NET_NS CONFIG_NF_TABLES_INET CONFIG_DEBUG_INFO_BTF; do
+          # Linux 7.3 has no CONFIG_CGROUP2_FS symbol: cgroup2 is part of CONFIG_CGROUPS.
+          grep -q 'cgroup2_fs_type' "$KERNEL_DIR/kernel/cgroup/cgroup.c" || {
+            echo "::error::内核源码未包含 cgroup2 filesystem 实现"; exit 1; }
+          for symbol in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_CGROUPS CONFIG_CGROUP_BPF CONFIG_NET_SCHED CONFIG_NET_CLS_ACT CONFIG_NET_XGRESS CONFIG_NET_NS CONFIG_NF_TABLES_INET CONFIG_DEBUG_INFO_BTF; do
             grep -q "^${symbol}=y$" "$KCFG" || { echo "::error::内核缺少 ${symbol}=y；实际值：$(grep -E "^${symbol}=" "$KCFG" || echo unset)"; exit 1; }
           done
           for symbol in CONFIG_VETH CONFIG_NETFILTER_NETLINK_QUEUE CONFIG_NFT_QUEUE CONFIG_NF_TABLES CONFIG_NFT_CT; do
