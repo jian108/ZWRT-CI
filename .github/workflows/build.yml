@@ -314,11 +314,6 @@ jobs:
           mkdir -p .ccache staging_dir dl
           echo "上游提交: $(git rev-parse --short HEAD)"
 
-      - name: Enforce G7615 RAM-only image policy
-        if: ${{ matrix.profile == 'zte_g7615' }}
-        run: |
-          bash "$GITHUB_WORKSPACE/scripts/prepare-g7615-image.sh" "$CACHE_ROOT"
-
       - name: Pin daeuniverse OpenWrt package feed
         if: ${{ matrix.profile == 'zte_g7615' }}
         run: |
@@ -468,6 +463,11 @@ jobs:
         run: |
           cd "$CACHE_ROOT"
           bash "$GITHUB_WORKSPACE/scripts/defconfig.sh" "$PWD" "$PROFILE"
+
+      - name: Enforce G7615 RAM-only image policy
+        if: ${{ matrix.profile == 'zte_g7615' }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/prepare-g7615-image.sh" "$CACHE_ROOT"
 
       - name: Download toolchain sources
         if: >-
