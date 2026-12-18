@@ -614,13 +614,22 @@ jobs:
           done
           JOBS=$(awk -v p="$(nproc)" '/^MemAvailable:/{m=int($2/2097152)+1} END{print m<p?m:p}' /proc/meminfo)
           JOBS=$(( JOBS < 1 ? 1 : JOBS ))
-          echo "先编译内核与 BTF（${JOBS} 线程），失败立即停止，不进入完整固件编译"
+          RUST_JOBS=$(( JOBS > 2 ? 2 : JOBS ))
+          export CARGO_BUILD_JOBS="$RUST_JOBS"
+          # BTF 新增了 DWARVES/pahole host 工具；旧工具链缓存可能没有它。
+          if [ ! -x staging_dir/host/bin/pahole ]; then
+            echo "缓存中缺少 pahole，单独补编 DWARVES host tool"
+            if ! make tools/dwarves/install -j"$JOBS"; then
+              make tools/dwarves/install -j1 V=s
+            fi
+          fi
+          echo "先编译内核与 BTF（${JOBS} 线程；Rust ${RUST_JOBS} 线程），失败立即停止，不进入完整固件编译"
           if ! make target/linux/compile -j"$JOBS" 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/kernel-preflight.log"; then
             make target/linux/compile -j1 V=s 2>&1 | tee -a "$GITHUB_WORKSPACE/build-logs/kernel-preflight.log"
           fi
           KCFG="$(find build_dir/target-* -type f -path '*/linux-*/.config' -print -quit 2>/dev/null)"
           [ -n "$KCFG" ] || { echo "::error::找不到目标内核 .config"; exit 1; }
-          for symbol in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_CGROUP_BPF CONFIG_NET_SCHED CONFIG_NET_CLS_ACT CONFIG_NET_XGRESS CONFIG_NET_NS CONFIG_DEBUG_INFO_BTF; do
+          for symbol in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_CGROUPS CONFIG_CGROUP2_FS CONFIG_CGROUP_BPF CONFIG_NET_SCHED CONFIG_NET_CLS_ACT CONFIG_NET_XGRESS CONFIG_NET_NS CONFIG_NF_TABLES_INET CONFIG_DEBUG_INFO_BTF; do
             grep -q "^${symbol}=y$" "$KCFG" || { echo "::error::内核缺少 ${symbol}=y"; exit 1; }
           done
           for symbol in CONFIG_VETH CONFIG_NETFILTER_NETLINK_QUEUE CONFIG_NFT_QUEUE CONFIG_NF_TABLES CONFIG_NFT_CT; do
