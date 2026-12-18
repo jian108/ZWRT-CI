@@ -201,7 +201,7 @@ jobs:
       - name: Resolve matrix
         id: set
         env:
-          SELECTED: ${{ inputs.device || 'all' }}
+          SELECTED: ${{ inputs.device || 'zte_g7615' }}
           INPUTS_JSON: ${{ toJSON(inputs) }}
         run: |
           set -euo pipefail
@@ -568,14 +568,15 @@ jobs:
         run: |
           set -euo pipefail
           source "$GITHUB_WORKSPACE/daeuniverse-openwrt-packages/honk/src/.github/ci/pins.env"
-          mkdir -p "$HOME/.cargo/bin"
+          CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          mkdir -p "$CARGO_HOME/bin"
           curl -fsSL --retry 3 --retry-all-errors \
             -o "$RUNNER_TEMP/bpf-linker.tar.zst" \
             "https://github.com/aya-rs/bpf-linker/releases/download/v$BPF_LINKER_VERSION/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
           echo "$BPF_LINKER_SHA256  $RUNNER_TEMP/bpf-linker.tar.zst" | sha256sum -c -
-          zstd -dc "$RUNNER_TEMP/bpf-linker.tar.zst" | tar -xf - -C "$HOME/.cargo/bin"
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          "$HOME/.cargo/bin/bpf-linker" --version
+          zstd -dc "$RUNNER_TEMP/bpf-linker.tar.zst" | tar -xf - -C "$CARGO_HOME/bin"
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+          "$CARGO_HOME/bin/bpf-linker" --version
 
       - name: Download packages
         if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
