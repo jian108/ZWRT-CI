@@ -655,12 +655,20 @@ jobs:
           [ -s "$VMLINUX" ] || { echo "::error::找不到已编译的 vmlinux"; exit 1; }
           readelf -S "$VMLINUX" | grep -q '\.BTF' || { echo "::error::vmlinux 没有 .BTF section"; exit 1; }
           echo "内核 BTF 与 Honk 所需 BPF/TC/NFQUEUE 选项校验通过"
-          echo "先单独编译 Honk + LuCI，版本 ${HONK_GIT_TAG}"
-          if ! make package/feeds/daeuniverse/luci-app-honk/compile -j"$JOBS" HONK_VERSION="$HONK_VERSION" HONK_GIT_TAG="$HONK_GIT_TAG" 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/honk-preflight.log"; then
-            make package/feeds/daeuniverse/luci-app-honk/compile -j1 V=s HONK_VERSION="$HONK_VERSION" HONK_GIT_TAG="$HONK_GIT_TAG" 2>&1 | tee -a "$GITHUB_WORKSPACE/build-logs/honk-preflight.log"
+          echo "先独立、单线程、详细编译 Honk 核心包，版本 ${HONK_GIT_TAG}"
+          # Do not rely on luci-app-honk's dependency traversal to build honk:
+          # explicitly invoke the core package so its Build/Compile recipe and
+          # cargo output are visible in the preflight log.
+          make package/feeds/daeuniverse/honk/compile -j1 V=s HONK_VERSION="$HONK_VERSION" HONK_GIT_TAG="$HONK_GIT_TAG" 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/honk-preflight.log"
+          HONK_BIN="$(find build_dir -type f -name honk-core -print -quit 2>/dev/null)"
+          if [ -z "$HONK_BIN" ] || [ ! -s "$HONK_BIN" ]; then
+            echo "::error::Honk Build/Compile returned but no honk-core file exists; searched build_dir"
+            find build_dir -maxdepth 5 -type f \( -name 'honk-core' -o -name '*.apk' \) -print | head -200 || true
+            exit 1
           fi
-          HONK_BIN="$(find build_dir/target-* -type f -path "*/honk-${HONK_VERSION}/honk-core" -print -quit 2>/dev/null)"
-          [ -s "$HONK_BIN" ] || { echo "::error::Honk binary not produced"; exit 1; }
+          echo "Honk binary located: $HONK_BIN"
+          echo "再编译 LuCI 前端包"
+          make package/feeds/daeuniverse/luci-app-honk/compile -j1 V=s HONK_VERSION="$HONK_VERSION" HONK_GIT_TAG="$HONK_GIT_TAG" 2>&1 | tee -a "$GITHUB_WORKSPACE/build-logs/honk-preflight.log"
           readelf -h "$HONK_BIN" | grep -q 'Machine:.*AArch64' || { echo "::error::Honk binary is not AArch64"; exit 1; }
           grep -aqF "$HONK_GIT_TAG" "$HONK_BIN" || { echo "::error::Honk binary version tag mismatch"; exit 1; }
           grep -q 'embedding the doona UI' "$GITHUB_WORKSPACE/build-logs/honk-preflight.log" || { echo "::error::Honk build did not embed Doona native-ui"; exit 1; }
