@@ -147,6 +147,7 @@ on:
         type: choice
         options:
           - firmware
+          - preflight-only
           - toolchain-only
       ignore_cache:
         description: "忽略缓存强制重编"
@@ -615,8 +616,8 @@ jobs:
           set -euo pipefail
           cd "$CACHE_ROOT"
           mkdir -p "$GITHUB_WORKSPACE/build-logs"
-          for symbol in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_luci-i18n-daeuniverse-zh-cn CONFIG_PACKAGE_vmlinux-btf-builtin; do
-            grep -q "^${symbol}=y$" .config || { echo "::error::缺少 ${symbol}=y"; exit 1; }
+          for symbol in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_KERNEL_BPF_FS CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_luci-i18n-daeuniverse-zh-cn CONFIG_PACKAGE_vmlinux-btf-builtin; do
+            grep -q "^${symbol}=y$" .config || { echo "::error::缺少 ${symbol}=y（G7615 内核配置未生效，停止预检）"; exit 1; }
           done
           JOBS=$(awk -v p="$(nproc)" '/^MemAvailable:/{m=int($2/2097152)+1} END{print m<p?m:p}' /proc/meminfo)
           JOBS=$(( JOBS < 1 ? 1 : JOBS ))
@@ -636,7 +637,7 @@ jobs:
           KCFG="$(find build_dir/target-* -type f -path '*/linux-*/.config' -print -quit 2>/dev/null)"
           [ -n "$KCFG" ] || { echo "::error::找不到目标内核 .config"; exit 1; }
           for symbol in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_BPF_FS CONFIG_CGROUPS CONFIG_CGROUP2_FS CONFIG_CGROUP_BPF CONFIG_NET_SCHED CONFIG_NET_CLS_ACT CONFIG_NET_XGRESS CONFIG_NET_NS CONFIG_NF_TABLES_INET CONFIG_DEBUG_INFO_BTF; do
-            grep -q "^${symbol}=y$" "$KCFG" || { echo "::error::内核缺少 ${symbol}=y"; exit 1; }
+            grep -q "^${symbol}=y$" "$KCFG" || { echo "::error::内核缺少 ${symbol}=y；实际值：$(grep -E "^${symbol}=" "$KCFG" || echo unset)"; exit 1; }
           done
           for symbol in CONFIG_VETH CONFIG_NETFILTER_NETLINK_QUEUE CONFIG_NFT_QUEUE CONFIG_NF_TABLES CONFIG_NFT_CT; do
             grep -Eq "^${symbol}=(y|m)$" "$KCFG" || { echo "::error::内核缺少 ${symbol}=y/m"; exit 1; }
@@ -669,7 +670,7 @@ jobs:
 
       - name: Compile firmware
         id: compile
-        if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
+        if: ${{ env.BUILD_SCOPE == 'firmware' }}
         run: |
           set -euo pipefail
           cd "$CACHE_ROOT"
