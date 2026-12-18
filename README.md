@@ -2,7 +2,7 @@
 
 中兴 ZX279133 / ZX279132 系列路由与光猫的 **GitHub Actions 云编译仓库**。
 
-- **上游源码**：[fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt `v25.12.1` + Linux 7.3，默认分支 `next`；`master` 已停更，仅保留兼容）
+- **上游源码**：[fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt `v25.12.1` + Linux 7.3，默认分支 `next`；`master` 已停更，仅保留兼容）。G7615 专用任务额外构建 Honk + 内嵌 Doona + LuCI。
 - 本仓库**只保存编译配置、脚本与工作流**；编译时从云端拉取上游源码，源码树结构保持不变。
 
 ## 支持机型
@@ -19,7 +19,7 @@ Target 为 `zte / zx279133`，下列 profile 与上游 `target/linux/zte/image/`
 | `zte_f7015tv3` | `zte_f7015tv3` | ZTE ZXHN F7015TV3 | sysupgrade.bin + initramfs.itb |
 | `zte_f7015uv3b` | `zte_f7015uv3b` | ZTE ZXHN F7015UV3b | sysupgrade.bin + initramfs.itb |
 | `zte_f7615uv3b` | `zte_f7615uv3b` | ZTE ZXHN F7615UV3b | sysupgrade.bin + initramfs.itb |
-| `zte_g7615` | `zte_g7615` | ZTE ZXHN G7615 | sysupgrade.bin + initramfs.itb |
+| `zte_g7615` | `zte_g7615` | ZTE ZXHN G7615（ZX279132） | **initramfs.itb only（RAM 启动测试；不发布 sysupgrade）** |
 | `zte_g7615av5` | `zte_g7615av5` | ZTE ZXHN G7615AV5 | sysupgrade.bin + initramfs.itb |
 | `zte_g7615v2` | `zte_g7615v2` | ZTE ZXHN G7615V2（测试） | sysupgrade.bin + initramfs.itb |
 | `zte_g7715v5` | `zte_g7715v5` | ZTE ZXHN G7715V5（测试，WiFi 7） | sysupgrade.bin + initramfs.itb |
