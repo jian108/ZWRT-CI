@@ -26,7 +26,7 @@ on:
       device:
         description: "机型单选（all=全部；若下方勾选了机型，以勾选为准）"
         required: true
-        default: all
+        default: zte_g7615
         type: choice
         options:
           - all
@@ -413,7 +413,7 @@ jobs:
           ./scripts/feeds install -a
 
       - name: Fetch pinned Honk fork source
-        if: ${{ matrix.profile == 'zte_g7615' }}
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' && matrix.profile == 'zte_g7615' }}
         run: |
           set -euo pipefail
           SRC="$GITHUB_WORKSPACE/daeuniverse-openwrt-packages/honk/src"
@@ -428,6 +428,10 @@ jobs:
           test -f "$SRC/Cargo.lock"
           test -f "$SRC/crates/honk-ebpf/rust-toolchain.toml"
           test -x "$SRC/ci/fetch-doona.sh"
+          for pkg in honk luci-app-honk luci-lib-daeuniverse vmlinux-btf-builtin; do
+            test -f "$CACHE_ROOT/package/feeds/daeuniverse/$pkg/Makefile" || {
+              echo "::error::daeuniverse feed package missing: $pkg"; exit 1; }
+          done
           echo "Honk source pinned: $HONK_SOURCE_SHA ($HONK_GIT_TAG)"
 
       - name: Pull optional plugins (diy-part1.sh)
