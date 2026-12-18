@@ -314,6 +314,11 @@ jobs:
           mkdir -p .ccache staging_dir dl
           echo "上游提交: $(git rev-parse --short HEAD)"
 
+      - name: Enforce G7615 RAM-only image policy
+        if: ${{ matrix.profile == 'zte_g7615' }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/prepare-g7615-image.sh" "$CACHE_ROOT"
+
       - name: Pin daeuniverse OpenWrt package feed
         if: ${{ matrix.profile == 'zte_g7615' }}
         run: |
@@ -610,7 +615,7 @@ jobs:
           set -euo pipefail
           cd "$CACHE_ROOT"
           mkdir -p "$GITHUB_WORKSPACE/build-logs"
-          for symbol in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_vmlinux-btf-builtin; do
+          for symbol in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_luci-i18n-daeuniverse-zh-cn CONFIG_PACKAGE_vmlinux-btf-builtin; do
             grep -q "^${symbol}=y$" .config || { echo "::error::缺少 ${symbol}=y"; exit 1; }
           done
           JOBS=$(awk -v p="$(nproc)" '/^MemAvailable:/{m=int($2/2097152)+1} END{print m<p?m:p}' /proc/meminfo)
