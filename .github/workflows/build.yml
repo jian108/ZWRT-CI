@@ -635,7 +635,7 @@ jobs:
           fi
           KCFG="$(find build_dir/target-* -type f -path '*/linux-*/.config' -print -quit 2>/dev/null)"
           [ -n "$KCFG" ] || { echo "::error::找不到目标内核 .config"; exit 1; }
-          for symbol in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_CGROUPS CONFIG_CGROUP2_FS CONFIG_CGROUP_BPF CONFIG_NET_SCHED CONFIG_NET_CLS_ACT CONFIG_NET_XGRESS CONFIG_NET_NS CONFIG_NF_TABLES_INET CONFIG_DEBUG_INFO_BTF; do
+          for symbol in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_BPF_FS CONFIG_CGROUPS CONFIG_CGROUP2_FS CONFIG_CGROUP_BPF CONFIG_NET_SCHED CONFIG_NET_CLS_ACT CONFIG_NET_XGRESS CONFIG_NET_NS CONFIG_NF_TABLES_INET CONFIG_DEBUG_INFO_BTF; do
             grep -q "^${symbol}=y$" "$KCFG" || { echo "::error::内核缺少 ${symbol}=y"; exit 1; }
           done
           for symbol in CONFIG_VETH CONFIG_NETFILTER_NETLINK_QUEUE CONFIG_NFT_QUEUE CONFIG_NF_TABLES CONFIG_NFT_CT; do
