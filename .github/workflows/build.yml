@@ -684,6 +684,60 @@ jobs:
         run: |
           command -v ccache >/dev/null 2>&1 && ccache -s || true
 
+      - name: Patch and preflight mac80211 backports
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' && matrix.profile == 'zte_g7615' }}
+        run: |
+          set -euo pipefail
+          cd "$CACHE_ROOT"
+          mkdir -p "$GITHUB_WORKSPACE/build-logs"
+
+          # mac80211's Build/Prepare runs the upstream PatchDir sequence first.
+          # Only after that, locate the exact backports tree selected by the package Makefile.
+          echo "准备 mac80211 backports（先执行上游 Build/Prepare / Build/Patch）"
+          make package/kernel/mac80211/prepare -j1 V=s 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/mac80211-prepare.log"
+
+          mapfile -t TRACE_FILES < <(find build_dir/target-* -type f \\
+            -path '*/backports-*/net/mac80211/trace.h' -print 2>/dev/null | sort)
+          if [ "${#TRACE_FILES[@]}" -ne 1 ]; then
+            printf '::error::期望找到唯一实际编译的 backports trace.h，实际找到 %s 个\\n' "${#TRACE_FILES[@]}"
+            printf '%s\\n' "${TRACE_FILES[@]}"
+            exit 1
+          fi
+          TRACE_H="${TRACE_FILES[0]}"
+          echo "实际 backports trace.h: $TRACE_H"
+
+          # The upstream backports trace header uses strncpy but may not include
+          # the declaration itself. Insert the include into this prepared tree,
+          # after upstream patches have been applied and before compiling it.
+          if ! grep -Eq '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]linux/string\\.h[>"]' "$TRACE_H"; then
+            python3 - "$TRACE_H" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          data = path.read_text()
+          lines = data.splitlines(keepends=True)
+          include_index = next((i for i, line in enumerate(lines)
+                                if line.lstrip().startswith("#include")), None)
+          if include_index is None:
+              raise SystemExit("trace.h has no include block; refusing blind edit")
+          lines.insert(include_index, "#include <linux/string.h>\\n")
+          path.write_text("".join(lines))
+          PY
+            echo "已在上游补丁应用后的实际 trace.h 中补入 linux/string.h"
+          else
+            echo "实际 trace.h 已包含 linux/string.h，无需修改"
+          fi
+
+          grep -Eq '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]linux/string\\.h[>"]' "$TRACE_H" || {
+            echo "::error::mac80211 trace.h 头文件修复未生效"; exit 1; }
+          echo "trace.h include 检查通过"
+
+          echo "单独编译 mac80211（单线程详细日志）"
+          if ! make package/kernel/mac80211/compile -j1 V=s 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/mac80211-compile.log"; then
+            echo "::error::mac80211 单独编译失败，完整固件编译将被阻止"
+            exit 1
+          fi
+          echo "mac80211 standalone preflight passed"
+
       - name: Compile firmware
         id: compile
         if: ${{ env.BUILD_SCOPE == 'firmware' }}
