@@ -696,11 +696,11 @@ jobs:
           echo "准备 mac80211 backports（先执行上游 Build/Prepare / Build/Patch）"
           make package/kernel/mac80211/prepare -j1 V=s 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/mac80211-prepare.log"
 
-          mapfile -t TRACE_FILES < <(find build_dir/target-* -type f \\
+          mapfile -t TRACE_FILES < <(find build_dir/target-* -type f \
             -path '*/backports-*/net/mac80211/trace.h' -print 2>/dev/null | sort)
           if [ "${#TRACE_FILES[@]}" -ne 1 ]; then
-            printf '::error::期望找到唯一实际编译的 backports trace.h，实际找到 %s 个\\n' "${#TRACE_FILES[@]}"
-            printf '%s\\n' "${TRACE_FILES[@]}"
+            printf '::error::期望找到唯一实际编译的 backports trace.h，实际找到 %s 个\n' "${#TRACE_FILES[@]}"
+            printf '%s\n' "${TRACE_FILES[@]}"
             exit 1
           fi
           TRACE_H="${TRACE_FILES[0]}"
@@ -709,7 +709,7 @@ jobs:
           # The upstream backports trace header uses strncpy but may not include
           # the declaration itself. Insert the include into this prepared tree,
           # after upstream patches have been applied and before compiling it.
-          if ! grep -Eq '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]linux/string\\.h[>"]' "$TRACE_H"; then
+          if ! grep -Eq '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]linux/string\.h[>"]' "$TRACE_H"; then
             python3 - "$TRACE_H" <<'PY'
           import pathlib, sys
           path = pathlib.Path(sys.argv[1])
@@ -719,7 +719,7 @@ jobs:
                                 if line.lstrip().startswith("#include")), None)
           if include_index is None:
               raise SystemExit("trace.h has no include block; refusing blind edit")
-          lines.insert(include_index, "#include <linux/string.h>\\n")
+          lines.insert(include_index, "#include <linux/string.h>\n")
           path.write_text("".join(lines))
           PY
             echo "已在上游补丁应用后的实际 trace.h 中补入 linux/string.h"
@@ -727,7 +727,7 @@ jobs:
             echo "实际 trace.h 已包含 linux/string.h，无需修改"
           fi
 
-          grep -Eq '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]linux/string\\.h[>"]' "$TRACE_H" || {
+          grep -Eq '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]linux/string\.h[>"]' "$TRACE_H" || {
             echo "::error::mac80211 trace.h 头文件修复未生效"; exit 1; }
           echo "trace.h include 检查通过"
 
